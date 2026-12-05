@@ -709,11 +709,11 @@ class ltcl_json_utils implementation.
       act = li_base->exists( '/issues/1/num' )
       exp = abap_false ).
 
-    li_iterator = zcl_ajson_utilities=>iterate_object(
+    li_iterator = zcl_ajson_utilities=>iterate_array(
       ii_json = li_base
       iv_path = '/issues' ).
     while li_iterator->has_next( ) = abap_true.
-      lv_num = sy-tabix.
+      lv_num = lv_num + 1.
       li_json_item = li_iterator->next( ).
       li_json_item->set(
         iv_path = '/num'
