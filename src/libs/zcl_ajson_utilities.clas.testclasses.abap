@@ -136,6 +136,8 @@ class ltcl_json_utils definition
     methods iterate_array for testing raising zcx_ajson_error.
     methods iterate_object for testing raising zcx_ajson_error.
 
+    methods iterate_array_writable for testing raising zcx_ajson_error.
+
 endclass.
 
 class ltcl_json_utils implementation.
@@ -693,5 +695,38 @@ class ltcl_json_utils implementation.
 
   endmethod.
 
+  method iterate_array_writable.
+
+    data li_base type ref to zif_ajson.
+    data li_iterator type ref to zif_ajson_iterator.
+    data li_json_item type ref to zif_ajson.
+    data lx type ref to zcx_ajson_error.
+    data lv_num type i.
+
+    li_base = zcl_ajson=>parse( ltcl_parser_test=>sample_json( ) ).
+
+    cl_abap_unit_assert=>assert_equals(
+      act = li_base->exists( '/issues/1/num' )
+      exp = abap_false ).
+
+    li_iterator = zcl_ajson_utilities=>iterate_object(
+      ii_json = li_base
+      iv_path = '/issues' ).
+    while li_iterator->has_next( ) = abap_true.
+      lv_num = sy-tabix.
+      li_json_item = li_iterator->next( ).
+      li_json_item->set(
+        iv_path = '/num'
+        iv_val  = lv_num ).
+    endwhile.
+
+    cl_abap_unit_assert=>assert_equals(
+      act = li_base->get_number( '/issues/1/num' )
+      exp = 1 ).
+    cl_abap_unit_assert=>assert_equals(
+      act = li_base->get_number( '/issues/2/num' )
+      exp = 2 ).
+
+  endmethod.
 
 endclass.
