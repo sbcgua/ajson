@@ -8,7 +8,7 @@ Legend
 + : added
 - : removed
 
-v1.?.?, ?
+v1.1.14, 2026-12-05
 -------------------
 + Add unit tests for empty string/object (#212, @christianguenter2)
 + Array (and object) iterator (#210)
