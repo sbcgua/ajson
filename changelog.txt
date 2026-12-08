@@ -8,6 +8,10 @@ Legend
 + : added
 - : removed
 
+v1.2.1, ???
+-------------------
+* Keep ajson free of ATC and extended check findings in ABAP Cloud (#233 @oblomov-dev)
+
 v1.2.0, 2026-12-05
 -------------------
 - [BREAKING] removed deprecated logic:
