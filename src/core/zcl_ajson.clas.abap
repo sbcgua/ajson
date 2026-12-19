@@ -120,6 +120,19 @@ ENDCLASS.
 CLASS ZCL_AJSON IMPLEMENTATION.
 
 
+  method check_view_path.
+    if mo_owner is not bound.
+      return.
+    endif.
+    if iv_allow_root = abap_false and normalize_path( iv_path ) = '/'.
+      zcx_ajson_error=>raise( 'Cannot replace or delete the root of an in-place slice' ).
+    endif.
+    if mo_owner->get_item( mv_base_path ) is initial.
+      zcx_ajson_error=>raise( 'The root of this in-place slice no longer exists' ).
+    endif.
+  endmethod.
+
+
   method constructor.
     ms_opts-keep_item_order = iv_keep_item_order.
     ms_opts-to_abap_corresponding_only = iv_to_abap_corresponding_only.
@@ -185,6 +198,22 @@ CLASS ZCL_AJSON IMPLEMENTATION.
         path = ls_path_name-path
         name = ls_path_name-name.
 
+  endmethod.
+
+
+  method get_tree.
+    data li_nodes type ref to zif_ajson_node_iterator.
+    data ls_node type zif_ajson_types=>ty_node.
+
+    if mo_owner is not bound.
+      rt_tree = mt_json_tree.
+      return.
+    endif.
+    li_nodes = zif_ajson~iterate_nodes( ).
+    while li_nodes->has_next( ) = abap_true.
+      ls_node = li_nodes->next( ).
+      insert ls_node into table rt_tree.
+    endwhile.
   endmethod.
 
 
@@ -269,6 +298,43 @@ CLASS ZCL_AJSON IMPLEMENTATION.
   endmethod.
 
 
+  method push_value.
+    data lr_parent type ref to zif_ajson_types=>ty_node.
+    data lr_new_node type ref to zif_ajson_types=>ty_node.
+
+    lr_parent = get_item( iv_path ).
+
+    if lr_parent is initial.
+      zcx_ajson_error=>raise( |Path [{ iv_path }] does not exist| ).
+    endif.
+
+    if lr_parent->type <> zif_ajson_types=>node_type-array.
+      zcx_ajson_error=>raise( |Path [{ iv_path }] is not array| ).
+    endif.
+
+    data lt_new_nodes type zif_ajson_types=>ty_nodes_tt.
+    data ls_new_path type zif_ajson_types=>ty_path_name.
+    data lv_new_index type i.
+
+    lv_new_index     = lr_parent->children + 1.
+    ls_new_path-path = lcl_utils=>normalize_path( iv_path ).
+    ls_new_path-name = |{ lv_new_index }|.
+
+    lt_new_nodes = lcl_abap_to_json=>convert(
+      is_opts            = is_opts
+      iv_data   = iv_val
+      is_prefix = ls_new_path ).
+    read table lt_new_nodes index 1 reference into lr_new_node. " assume first record is the array item - not ideal !
+    assert sy-subrc = 0.
+    lr_new_node->index = lv_new_index.
+
+    " update data
+    mv_revision = mv_revision + 1.
+    lr_parent->children = lv_new_index.
+    insert lines of lt_new_nodes into table mt_json_tree.
+  endmethod.
+
+
   method read_only_watchdog.
     if ms_opts-read_only = abap_true.
       zcx_ajson_error=>raise( 'This json instance is read only' ).
@@ -287,56 +353,143 @@ CLASS ZCL_AJSON IMPLEMENTATION.
   endmethod.
 
 
-  method check_view_path.
-    if mo_owner is not bound.
+  method set_value.
+    data ls_split_path type zif_ajson_types=>ty_path_name.
+    data lr_parent type ref to zif_ajson_types=>ty_node.
+    data ls_deleted_node type zif_ajson_types=>ty_node.
+    data lv_item_order type zif_ajson_types=>ty_node-order.
+    data lt_new_nodes type zif_ajson_types=>ty_nodes_tt.
+
+    if iv_val is initial and iv_ignore_empty = abap_true and iv_node_type is initial.
+      return. " nothing to assign
+    endif.
+
+    if iv_node_type is not initial
+      and iv_node_type <> zif_ajson_types=>node_type-boolean and iv_node_type <> zif_ajson_types=>node_type-null
+      and iv_node_type <> zif_ajson_types=>node_type-number and iv_node_type <> zif_ajson_types=>node_type-string.
+      zcx_ajson_error=>raise( |Unexpected type { iv_node_type }| ).
+    endif.
+
+    ls_split_path = lcl_utils=>split_path( iv_path ).
+    if ls_split_path is initial. " Assign root, exceptional processing
+      if iv_node_type is not initial.
+        lt_new_nodes = lcl_abap_to_json=>insert_with_type(
+          is_opts            = is_opts
+          iv_data            = iv_val
+          iv_type            = iv_node_type
+          is_prefix          = ls_split_path ).
+      else.
+        lt_new_nodes = lcl_abap_to_json=>convert(
+          is_opts            = is_opts
+          iv_data            = iv_val
+          is_prefix          = ls_split_path ).
+      endif.
+      mv_revision = mv_revision + 1.
+      clear mt_json_tree.
+      insert lines of lt_new_nodes into table mt_json_tree.
       return.
     endif.
-    if iv_allow_root = abap_false and normalize_path( iv_path ) = '/'.
-      zcx_ajson_error=>raise( 'Cannot replace or delete the root of an in-place slice' ).
+
+    " Ensure whole path exists
+    lr_parent = prove_path_exists( ls_split_path-path ).
+    assert lr_parent is not initial.
+
+    " delete if exists with subtree
+    ls_deleted_node = delete_subtree(
+      ir_parent = lr_parent
+      iv_path   = ls_split_path-path
+      iv_name   = ls_split_path-name ).
+    lv_item_order = ls_deleted_node-order.
+
+    " convert to json
+    data lv_array_index type i.
+
+    if lr_parent->type = zif_ajson_types=>node_type-array.
+      lv_array_index = lcl_utils=>validate_array_index(
+        iv_path  = ls_split_path-path
+        iv_index = ls_split_path-name ).
+    elseif lr_parent->type = zif_ajson_types=>node_type-object
+      and lv_item_order = 0 and is_opts-keep_item_order = abap_true.
+      lv_item_order = lr_parent->children + 1.
     endif.
-    if mo_owner->get_item( mv_base_path ) is initial.
-      zcx_ajson_error=>raise( 'The root of this in-place slice no longer exists' ).
+
+    if iv_node_type is not initial.
+      lt_new_nodes = lcl_abap_to_json=>insert_with_type(
+        is_opts            = is_opts
+        iv_item_order      = lv_item_order
+        iv_data            = iv_val
+        iv_type            = iv_node_type
+        iv_array_index     = lv_array_index
+        is_prefix          = ls_split_path ).
+    else.
+      lt_new_nodes = lcl_abap_to_json=>convert(
+        is_opts            = is_opts
+        iv_item_order      = lv_item_order
+        iv_data            = iv_val
+        iv_array_index     = lv_array_index
+        is_prefix          = ls_split_path ).
+    endif.
+
+    " update nodes
+    if lines( lt_new_nodes ) > 0.
+      mv_revision = mv_revision + 1.
+      lr_parent->children = lr_parent->children + 1.
+      insert lines of lt_new_nodes into table mt_json_tree.
     endif.
   endmethod.
 
 
-  method get_tree.
-    data li_nodes type ref to zif_ajson_node_iterator.
-    data ls_node type zif_ajson_types=>ty_node.
-
-    if mo_owner is not bound.
-      rt_tree = mt_json_tree.
+  method touch_array_value.
+    data lr_node type ref to zif_ajson_types=>ty_node.
+    data ls_deleted_node type zif_ajson_types=>ty_node.
+    data ls_new_node like line of mt_json_tree.
+    data ls_split_path type zif_ajson_types=>ty_path_name.
+    ls_split_path = lcl_utils=>split_path( iv_path ).
+    if ls_split_path is initial. " Assign root, exceptional processing
+      if get_item( '/' ) is initial.
+        mv_revision = mv_revision + 1.
+      endif.
+      ls_new_node-path = ls_split_path-path.
+      ls_new_node-name = ls_split_path-name.
+      ls_new_node-type = zif_ajson_types=>node_type-array.
+      insert ls_new_node into table mt_json_tree.
       return.
     endif.
-    li_nodes = zif_ajson~iterate_nodes( ).
-    while li_nodes->has_next( ) = abap_true.
-      ls_node = li_nodes->next( ).
-      insert ls_node into table rt_tree.
-    endwhile.
-  endmethod.
 
-
-  method zif_ajson~iterate_nodes.
-    data lo_owner type ref to zcl_ajson.
-    data lr_tree type ref to zif_ajson_types=>ty_nodes_ts.
-    data lr_revision type ref to i.
-    data lv_base_path type string.
-
-    lo_owner = me.
-    lv_base_path = '/'.
-    if mo_owner is bound.
-      lo_owner = mo_owner.
-      lv_base_path = mv_base_path.
+    if iv_clear = abap_true.
+      ls_deleted_node = delete_subtree(
+        iv_path = ls_split_path-path
+        iv_name = ls_split_path-name ).
+    else.
+      lr_node = get_item( iv_path ).
     endif.
-    get reference of lo_owner->mt_json_tree into lr_tree.
-    get reference of lo_owner->mv_revision into lr_revision.
-    create object ri_iterator type lcl_tree_iterator
-      exporting
-        ir_tree = lr_tree
-        ir_revision = lr_revision
-        iv_base_path = lv_base_path
-        iv_path = resolve_path( iv_path )
-        iv_children_only = iv_children_only.
+
+    if lr_node is initial. " Or node was cleared
+
+      data lr_parent type ref to zif_ajson_types=>ty_node.
+      lr_parent = prove_path_exists( ls_split_path-path ).
+      assert lr_parent is not initial.
+
+      mv_revision = mv_revision + 1.
+      lr_parent->children = lr_parent->children + 1.
+
+      ls_new_node-path = ls_split_path-path.
+      ls_new_node-name = ls_split_path-name.
+      ls_new_node-type = zif_ajson_types=>node_type-array.
+
+      if is_opts-keep_item_order = abap_true.
+        if ls_deleted_node is not initial.
+          ls_new_node-order = ls_deleted_node-order.
+        else.
+          ls_new_node-order = lr_parent->children.
+        endif.
+      endif.
+
+      insert ls_new_node into table mt_json_tree.
+
+    elseif lr_node->type <> zif_ajson_types=>node_type-array.
+      zcx_ajson_error=>raise( |Path [{ iv_path }] already used and is not array| ).
+    endif.
   endmethod.
 
 
@@ -605,6 +758,30 @@ CLASS ZCL_AJSON IMPLEMENTATION.
     else.
       rv_yes = boolc( lines( mt_json_tree ) = 0 ).
     endif.
+  endmethod.
+
+
+  method zif_ajson~iterate_nodes.
+    data lo_owner type ref to zcl_ajson.
+    data lr_tree type ref to zif_ajson_types=>ty_nodes_ts.
+    data lr_revision type ref to i.
+    data lv_base_path type string.
+
+    lo_owner = me.
+    lv_base_path = '/'.
+    if mo_owner is bound.
+      lo_owner = mo_owner.
+      lv_base_path = mv_base_path.
+    endif.
+    get reference of lo_owner->mt_json_tree into lr_tree.
+    get reference of lo_owner->mv_revision into lr_revision.
+    create object ri_iterator type lcl_tree_iterator
+      exporting
+        ir_tree = lr_tree
+        ir_revision = lr_revision
+        iv_base_path = lv_base_path
+        iv_path = resolve_path( iv_path )
+        iv_children_only = iv_children_only.
   endmethod.
 
 
@@ -968,183 +1145,4 @@ CLASS ZCL_AJSON IMPLEMENTATION.
     ms_opts-to_abap_corresponding_only = iv_enable.
     ri_json = me.
   endmethod.
-
-
-  method set_value.
-    data ls_split_path type zif_ajson_types=>ty_path_name.
-    data lr_parent type ref to zif_ajson_types=>ty_node.
-    data ls_deleted_node type zif_ajson_types=>ty_node.
-    data lv_item_order type zif_ajson_types=>ty_node-order.
-    data lt_new_nodes type zif_ajson_types=>ty_nodes_tt.
-
-    if iv_val is initial and iv_ignore_empty = abap_true and iv_node_type is initial.
-      return. " nothing to assign
-    endif.
-
-    if iv_node_type is not initial
-      and iv_node_type <> zif_ajson_types=>node_type-boolean and iv_node_type <> zif_ajson_types=>node_type-null
-      and iv_node_type <> zif_ajson_types=>node_type-number and iv_node_type <> zif_ajson_types=>node_type-string.
-      zcx_ajson_error=>raise( |Unexpected type { iv_node_type }| ).
-    endif.
-
-    ls_split_path = lcl_utils=>split_path( iv_path ).
-    if ls_split_path is initial. " Assign root, exceptional processing
-      if iv_node_type is not initial.
-        lt_new_nodes = lcl_abap_to_json=>insert_with_type(
-          is_opts            = is_opts
-          iv_data            = iv_val
-          iv_type            = iv_node_type
-          is_prefix          = ls_split_path ).
-      else.
-        lt_new_nodes = lcl_abap_to_json=>convert(
-          is_opts            = is_opts
-          iv_data            = iv_val
-          is_prefix          = ls_split_path ).
-      endif.
-      mv_revision = mv_revision + 1.
-      clear mt_json_tree.
-      insert lines of lt_new_nodes into table mt_json_tree.
-      return.
-    endif.
-
-    " Ensure whole path exists
-    lr_parent = prove_path_exists( ls_split_path-path ).
-    assert lr_parent is not initial.
-
-    " delete if exists with subtree
-    ls_deleted_node = delete_subtree(
-      ir_parent = lr_parent
-      iv_path   = ls_split_path-path
-      iv_name   = ls_split_path-name ).
-    lv_item_order = ls_deleted_node-order.
-
-    " convert to json
-    data lv_array_index type i.
-
-    if lr_parent->type = zif_ajson_types=>node_type-array.
-      lv_array_index = lcl_utils=>validate_array_index(
-        iv_path  = ls_split_path-path
-        iv_index = ls_split_path-name ).
-    elseif lr_parent->type = zif_ajson_types=>node_type-object
-      and lv_item_order = 0 and is_opts-keep_item_order = abap_true.
-      lv_item_order = lr_parent->children + 1.
-    endif.
-
-    if iv_node_type is not initial.
-      lt_new_nodes = lcl_abap_to_json=>insert_with_type(
-        is_opts            = is_opts
-        iv_item_order      = lv_item_order
-        iv_data            = iv_val
-        iv_type            = iv_node_type
-        iv_array_index     = lv_array_index
-        is_prefix          = ls_split_path ).
-    else.
-      lt_new_nodes = lcl_abap_to_json=>convert(
-        is_opts            = is_opts
-        iv_item_order      = lv_item_order
-        iv_data            = iv_val
-        iv_array_index     = lv_array_index
-        is_prefix          = ls_split_path ).
-    endif.
-
-    " update nodes
-    if lines( lt_new_nodes ) > 0.
-      mv_revision = mv_revision + 1.
-      lr_parent->children = lr_parent->children + 1.
-      insert lines of lt_new_nodes into table mt_json_tree.
-    endif.
-  endmethod.
-
-
-  method push_value.
-    data lr_parent type ref to zif_ajson_types=>ty_node.
-    data lr_new_node type ref to zif_ajson_types=>ty_node.
-
-    lr_parent = get_item( iv_path ).
-
-    if lr_parent is initial.
-      zcx_ajson_error=>raise( |Path [{ iv_path }] does not exist| ).
-    endif.
-
-    if lr_parent->type <> zif_ajson_types=>node_type-array.
-      zcx_ajson_error=>raise( |Path [{ iv_path }] is not array| ).
-    endif.
-
-    data lt_new_nodes type zif_ajson_types=>ty_nodes_tt.
-    data ls_new_path type zif_ajson_types=>ty_path_name.
-    data lv_new_index type i.
-
-    lv_new_index     = lr_parent->children + 1.
-    ls_new_path-path = lcl_utils=>normalize_path( iv_path ).
-    ls_new_path-name = |{ lv_new_index }|.
-
-    lt_new_nodes = lcl_abap_to_json=>convert(
-      is_opts            = is_opts
-      iv_data   = iv_val
-      is_prefix = ls_new_path ).
-    read table lt_new_nodes index 1 reference into lr_new_node. " assume first record is the array item - not ideal !
-    assert sy-subrc = 0.
-    lr_new_node->index = lv_new_index.
-
-    " update data
-    mv_revision = mv_revision + 1.
-    lr_parent->children = lv_new_index.
-    insert lines of lt_new_nodes into table mt_json_tree.
-  endmethod.
-
-
-  method touch_array_value.
-    data lr_node type ref to zif_ajson_types=>ty_node.
-    data ls_deleted_node type zif_ajson_types=>ty_node.
-    data ls_new_node like line of mt_json_tree.
-    data ls_split_path type zif_ajson_types=>ty_path_name.
-    ls_split_path = lcl_utils=>split_path( iv_path ).
-    if ls_split_path is initial. " Assign root, exceptional processing
-      if get_item( '/' ) is initial.
-        mv_revision = mv_revision + 1.
-      endif.
-      ls_new_node-path = ls_split_path-path.
-      ls_new_node-name = ls_split_path-name.
-      ls_new_node-type = zif_ajson_types=>node_type-array.
-      insert ls_new_node into table mt_json_tree.
-      return.
-    endif.
-
-    if iv_clear = abap_true.
-      ls_deleted_node = delete_subtree(
-        iv_path = ls_split_path-path
-        iv_name = ls_split_path-name ).
-    else.
-      lr_node = get_item( iv_path ).
-    endif.
-
-    if lr_node is initial. " Or node was cleared
-
-      data lr_parent type ref to zif_ajson_types=>ty_node.
-      lr_parent = prove_path_exists( ls_split_path-path ).
-      assert lr_parent is not initial.
-
-      mv_revision = mv_revision + 1.
-      lr_parent->children = lr_parent->children + 1.
-
-      ls_new_node-path = ls_split_path-path.
-      ls_new_node-name = ls_split_path-name.
-      ls_new_node-type = zif_ajson_types=>node_type-array.
-
-      if is_opts-keep_item_order = abap_true.
-        if ls_deleted_node is not initial.
-          ls_new_node-order = ls_deleted_node-order.
-        else.
-          ls_new_node-order = lr_parent->children.
-        endif.
-      endif.
-
-      insert ls_new_node into table mt_json_tree.
-
-    elseif lr_node->type <> zif_ajson_types=>node_type-array.
-      zcx_ajson_error=>raise( |Path [{ iv_path }] already used and is not array| ).
-    endif.
-  endmethod.
-
-
 ENDCLASS.
