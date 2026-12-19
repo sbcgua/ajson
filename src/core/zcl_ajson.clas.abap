@@ -1074,6 +1074,7 @@ CLASS ZCL_AJSON IMPLEMENTATION.
     data lr_item type ref to zif_ajson_types=>ty_node.
     data lv_path type string.
     data lv_path_len type i.
+    data lv_first_index type i.
 
     if iv_in_place = abap_true.
       lr_item = get_item( iv_path ).
@@ -1100,17 +1101,27 @@ CLASS ZCL_AJSON IMPLEMENTATION.
       ls_item = lr_item->*.
       clear: ls_item-path, ls_item-name, ls_item-order.
       insert ls_item into table lo_section->mt_json_tree.
-      lv_path = normalize_path( iv_path ).
-      lv_path_len = strlen( lv_path ).
-      " Literal prefix matching also supports names containing '*' and '+'.
-      loop at mt_json_tree into ls_item where path >= lv_path.
-        if strlen( ls_item-path ) < lv_path_len
-          or substring( val = ls_item-path len = lv_path_len ) <> lv_path.
-          exit.
+      if ls_item-children > 0.
+        lv_path = normalize_path( iv_path ).
+        lv_path_len = strlen( lv_path ).
+        read table mt_json_tree transporting no fields with key path = lv_path.
+        if sy-subrc = 0.
+          lv_first_index = sy-tabix.
+          " Literal prefix matching also supports names containing '*' and '+'.
+          loop at mt_json_tree into ls_item from lv_first_index.
+            if ls_item-path = lv_path.
+              ls_item-path = '/'.
+            else.
+              if strlen( ls_item-path ) < lv_path_len
+                or substring( val = ls_item-path len = lv_path_len ) <> lv_path.
+                exit.
+              endif.
+              ls_item-path = substring( val = ls_item-path off = lv_path_len - 1 ).
+            endif.
+            insert ls_item into table lo_section->mt_json_tree.
+          endloop.
         endif.
-        ls_item-path = substring( val = ls_item-path off = lv_path_len - 1 ).
-        insert ls_item into table lo_section->mt_json_tree.
-      endloop.
+      endif.
     endif.
     ri_json = lo_section.
   endmethod.

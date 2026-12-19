@@ -1212,6 +1212,7 @@ class ltcl_reader_test definition final
     methods value_string for testing raising zcx_ajson_error.
     methods members for testing raising zcx_ajson_error.
     methods slice for testing raising zcx_ajson_error.
+    methods slice_middle_subtree for testing raising zcx_ajson_error.
     methods array_to_string_table for testing raising zcx_ajson_error.
     methods get_date for testing raising zcx_ajson_error.
     methods get_timestamp for testing raising zcx_ajson_error.
@@ -1222,6 +1223,20 @@ endclass.
 class zcl_ajson definition local friends ltcl_reader_test.
 
 class ltcl_reader_test implementation.
+
+  method slice_middle_subtree.
+    data li_json type ref to zif_ajson.
+    data li_copy type ref to zif_ajson.
+    data li_expected type ref to zif_ajson.
+
+    li_json = zcl_ajson=>parse( '{"a":0,"m":{"direct":1,"nested":{"x":2}},"ma":{"x":3},"z":4}' ).
+    li_expected = zcl_ajson=>parse( '{"direct":1,"nested":{"x":2}}' ).
+    li_copy = li_json->slice( '/m' ).
+    cl_abap_unit_assert=>assert_equals(
+      act = li_copy->mt_json_tree exp = li_expected->mt_json_tree ).
+    li_copy->set_integer( iv_path = '/nested/x' iv_val = 5 ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/m/nested/x' ) exp = 2 ).
+  endmethod.
 
   method slice.
 
