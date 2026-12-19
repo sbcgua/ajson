@@ -2,7 +2,7 @@
 * ITERATOR
 **********************************************************************
 
-class lcl_node_iterator definition final.
+class lcl_json_iterator definition final.
   public section.
     interfaces zif_ajson_iterator.
     methods constructor
@@ -21,7 +21,7 @@ class lcl_node_iterator definition final.
     data mv_in_place type abap_bool.
 endclass.
 
-class lcl_node_iterator implementation.
+class lcl_json_iterator implementation.
 
   method constructor.
     data lv_node_type type zif_ajson_types=>ty_node_type.

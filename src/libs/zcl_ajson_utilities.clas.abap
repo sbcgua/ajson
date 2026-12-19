@@ -337,7 +337,7 @@ CLASS ZCL_AJSON_UTILITIES IMPLEMENTATION.
 
   method iterate_array.
 
-    create object ri_iterator type lcl_node_iterator
+    create object ri_iterator type lcl_json_iterator
       exporting
         iv_node_type = zif_ajson_types=>node_type-array
         ii_json = ii_json
@@ -349,7 +349,7 @@ CLASS ZCL_AJSON_UTILITIES IMPLEMENTATION.
 
   method iterate_object.
 
-    create object ri_iterator type lcl_node_iterator
+    create object ri_iterator type lcl_json_iterator
       exporting
         iv_node_type = zif_ajson_types=>node_type-object
         ii_json = ii_json
