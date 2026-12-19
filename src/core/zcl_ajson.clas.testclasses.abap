@@ -2721,6 +2721,7 @@ class ltcl_writer_test definition final
     methods set_value for testing raising zcx_ajson_error.
     methods set_escaped_parents for testing raising zcx_ajson_error.
     methods set_deep_incrementally for testing raising zcx_ajson_error.
+    methods set_deep_branches for testing raising zcx_ajson_error.
     methods ignore_empty for testing raising zcx_ajson_error.
     methods set_obj for testing raising zcx_ajson_error.
     methods set_obj_w_date_time for testing raising zcx_ajson_error.
@@ -2957,6 +2958,20 @@ class ltcl_writer_test implementation.
       act = lo_cut->mt_json_tree
       exp = lo_nodes->sorted( ) ).
 
+  endmethod.
+
+  method set_deep_branches.
+    data li_json type ref to zif_ajson.
+    data li_expected type ref to zif_ajson.
+
+    li_json = zcl_ajson=>parse( '{}' ).
+    li_json->set_integer( iv_path = '/a/b/c/d/e/f/value' iv_val = 1 ).
+    li_json->set_integer( iv_path = '/z/b/c/d/e/f/value' iv_val = 2 ).
+    li_json->set_integer( iv_path = '/a/b/c/x/y/z/value' iv_val = 3 ).
+    li_expected = zcl_ajson=>parse( '{"a":{"b":{"c":{"d":{"e":{"f":{"value":1}}},'
+      && '"x":{"y":{"z":{"value":3}}}}}},"z":{"b":{"c":{"d":{"e":{"f":{"value":2}}}}}}}' ).
+    cl_abap_unit_assert=>assert_equals(
+      act = li_json->mt_json_tree exp = li_expected->mt_json_tree ).
   endmethod.
 
   method set_deep_incrementally.

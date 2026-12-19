@@ -272,6 +272,8 @@ CLASS ZCL_AJSON IMPLEMENTATION.
     data lv_offset type i.
     data lv_name_length type i.
     data lv_has_escaped_names type abap_bool.
+    data lv_check_existing type abap_bool.
+    data lr_existing like rr_end_node.
     data ls_new_node like line of mt_json_tree.
 
     " Callers supply normalized paths with leading and trailing slashes.
@@ -295,8 +297,8 @@ CLASS ZCL_AJSON IMPLEMENTATION.
     lv_search_path = lv_target_path.
 
     if mt_json_tree is not initial.
-      " Seek the nearest existing ancestor from the requested parent upwards.
-      do.
+      " Try the requested parent and its immediate ancestor first.
+      do 2 times.
         if lv_search_path = '/'.
           clear: lv_cur_path, lv_cur_name.
         else.
@@ -316,6 +318,12 @@ CLASS ZCL_AJSON IMPLEMENTATION.
         endif.
         lv_search_path = lv_cur_path.
       enddo.
+      if rr_end_node is not bound.
+        lv_search_path = '/'.
+        read table mt_json_tree reference into rr_end_node
+          with table key path = '' name = ''.
+        lv_check_existing = boolc( sy-subrc = 0 ).
+      endif.
     else.
       lv_search_path = '/'.
     endif.
@@ -328,7 +336,7 @@ CLASS ZCL_AJSON IMPLEMENTATION.
     endif.
 
     lv_cur_path = lv_search_path.
-    " All remaining descendants are missing; create only that suffix.
+    " Reuse the existing prefix, then create only the missing suffix.
     while lv_cur_path <> lv_target_path.
       lv_offset = strlen( lv_cur_path ).
       lv_name_length = find( val = lv_target_path sub = '/' off = lv_offset ) - lv_offset.
@@ -337,6 +345,16 @@ CLASS ZCL_AJSON IMPLEMENTATION.
       if lv_has_escaped_names = abap_true.
         lv_cur_name = replace(
           val = lv_cur_name sub = cl_abap_char_utilities=>horizontal_tab with = '/' occ = 0 ).
+      endif.
+      if lv_check_existing = abap_true.
+        read table mt_json_tree reference into lr_existing
+          with table key path = lv_cur_path name = lv_cur_name.
+        if sy-subrc = 0.
+          rr_end_node = lr_existing.
+          lv_cur_path = lv_cur_path && lv_encoded_name && '/'.
+          continue.
+        endif.
+        lv_check_existing = abap_false.
       endif.
       mv_revision = mv_revision + 1.
       clear ls_new_node.
