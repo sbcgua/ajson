@@ -850,35 +850,41 @@ CLASS ZCL_AJSON IMPLEMENTATION.
 
 
   method zif_ajson~push.
-    data lo_owner type ref to zcl_ajson.
     read_only_watchdog( ).
-    check_view_path( iv_path = iv_path iv_allow_root = abap_true ).
-    lo_owner = me.
     if mo_owner is bound.
-      lo_owner = mo_owner.
+      check_view_path( iv_path = iv_path iv_allow_root = abap_true ).
+      mo_owner->push_value(
+        iv_path = resolve_path( iv_path )
+        iv_val = iv_val
+        is_opts = ms_opts ).
+    else.
+      push_value(
+        iv_path = iv_path
+        iv_val = iv_val
+        is_opts = ms_opts ).
     endif.
-    lo_owner->push_value(
-      iv_path = resolve_path( iv_path )
-      iv_val = iv_val
-      is_opts = ms_opts ).
     ri_json = me.
   endmethod.
 
 
   method zif_ajson~set.
-    data lo_owner type ref to zcl_ajson.
     read_only_watchdog( ).
-    check_view_path( iv_path ).
-    lo_owner = me.
     if mo_owner is bound.
-      lo_owner = mo_owner.
+      check_view_path( iv_path ).
+      mo_owner->set_value(
+        iv_path = resolve_path( iv_path )
+        iv_val = iv_val
+        iv_ignore_empty = iv_ignore_empty
+        iv_node_type = iv_node_type
+        is_opts = ms_opts ).
+    else.
+      set_value(
+        iv_path = iv_path
+        iv_val = iv_val
+        iv_ignore_empty = iv_ignore_empty
+        iv_node_type = iv_node_type
+        is_opts = ms_opts ).
     endif.
-    lo_owner->set_value(
-      iv_path = resolve_path( iv_path )
-      iv_val = iv_val
-      iv_ignore_empty = iv_ignore_empty
-      iv_node_type = iv_node_type
-      is_opts = ms_opts ).
     ri_json = me.
   endmethod.
 
@@ -1110,21 +1116,23 @@ CLASS ZCL_AJSON IMPLEMENTATION.
 
 
   method zif_ajson~touch_array.
-    data lo_owner type ref to zcl_ajson.
     read_only_watchdog( ).
-    check_view_path( iv_path = iv_path iv_allow_root = boolc( iv_clear = abap_false ) ).
-    lo_owner = me.
     if mo_owner is bound.
-      lo_owner = mo_owner.
+      check_view_path( iv_path = iv_path iv_allow_root = boolc( iv_clear = abap_false ) ).
       if normalize_path( iv_path ) = '/'
         and zif_ajson~get_node_type( iv_path ) <> zif_ajson_types=>node_type-array.
         zcx_ajson_error=>raise( 'Cannot replace the root of an in-place slice with an array' ).
       endif.
+      mo_owner->touch_array_value(
+        iv_path = resolve_path( iv_path )
+        iv_clear = iv_clear
+        is_opts = ms_opts ).
+    else.
+      touch_array_value(
+        iv_path = iv_path
+        iv_clear = iv_clear
+        is_opts = ms_opts ).
     endif.
-    lo_owner->touch_array_value(
-      iv_path = resolve_path( iv_path )
-      iv_clear = iv_clear
-      is_opts = ms_opts ).
     ri_json = me.
   endmethod.
 
