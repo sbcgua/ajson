@@ -2715,6 +2715,7 @@ class ltcl_writer_test definition final
     methods set_ref_to_data_struct for testing raising zcx_ajson_error.
     methods prove_path_exists for testing raising zcx_ajson_error.
     methods delete_subtree for testing raising zcx_ajson_error.
+    methods delete_middle_subtree for testing raising zcx_ajson_error.
     methods delete for testing raising zcx_ajson_error.
     methods arrays for testing raising zcx_ajson_error.
     methods arrays_negative for testing raising zcx_ajson_error.
@@ -2782,6 +2783,17 @@ class ltcl_writer_test implementation.
     lo_nodes_exp->add( '/a/b/c/d |e     |object |     ||0' ).
     lo_cut->prove_path_exists( '/a/b/c/d/e/' ).
 
+  endmethod.
+
+  method delete_middle_subtree.
+    data li_json type ref to zif_ajson.
+    data li_expected type ref to zif_ajson.
+
+    li_json = zcl_ajson=>parse( '{"a":{"x":1},"m":{"b":{"deep":2},"c":[3,4]},"ma":{"x":5},"z":{"x":6}}' ).
+    li_expected = zcl_ajson=>parse( '{"a":{"x":1},"ma":{"x":5},"z":{"x":6}}' ).
+    li_json->delete( '/m' ).
+    cl_abap_unit_assert=>assert_equals(
+      act = li_json->mt_json_tree exp = li_expected->mt_json_tree ).
   endmethod.
 
   method delete_subtree.

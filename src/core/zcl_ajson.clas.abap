@@ -144,7 +144,10 @@ CLASS ZCL_AJSON IMPLEMENTATION.
 
     data lv_parent_path type string.
     data lr_parent like ir_parent.
-    data ls_child like line of mt_json_tree.
+    data lv_prefix_length type i.
+    data lv_first_index type i.
+    data lv_last_index type i.
+    field-symbols <child> like line of mt_json_tree.
 
     read table mt_json_tree into rs_top_node
       with table key
@@ -160,13 +163,19 @@ CLASS ZCL_AJSON IMPLEMENTATION.
     if rs_top_node-children > 0. " only for objects and arrays
       lv_parent_path = iv_path && replace(
         val = iv_name sub = '/' with = cl_abap_char_utilities=>horizontal_tab occ = 0 ) && '/'.
-      loop at mt_json_tree into ls_child where path >= lv_parent_path.
-        if strlen( ls_child-path ) < strlen( lv_parent_path )
-          or substring( val = ls_child-path len = strlen( lv_parent_path ) ) <> lv_parent_path.
-          exit.
-        endif.
-        delete mt_json_tree index sy-tabix. "#EC CI_SORTSEQ
-      endloop.
+      read table mt_json_tree transporting no fields with key path = lv_parent_path.
+      if sy-subrc = 0.
+        lv_first_index = sy-tabix.
+        lv_prefix_length = strlen( lv_parent_path ).
+        loop at mt_json_tree assigning <child> from lv_first_index.
+          if strlen( <child>-path ) < lv_prefix_length
+            or substring( val = <child>-path len = lv_prefix_length ) <> lv_parent_path.
+            exit.
+          endif.
+          lv_last_index = sy-tabix.
+        endloop.
+        delete mt_json_tree from lv_first_index to lv_last_index. "#EC CI_SORTSEQ
+      endif.
     endif.
 
     " decrement parent children
