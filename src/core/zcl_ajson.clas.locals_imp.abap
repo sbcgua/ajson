@@ -717,7 +717,12 @@ class lcl_json_serializer implementation.
       data lv_children_path type string.
       data lv_tail type string.
 
-      lv_children_path = is_node-path && is_node-name && '/'. " for root: path = '' and name = '', so result is '/'
+      lv_children_path = is_node-name.
+      if lv_children_path cs '/'.
+        lv_children_path = replace(
+          val = lv_children_path sub = '/' with = cl_abap_char_utilities=>horizontal_tab occ = 0 ).
+      endif.
+      lv_children_path = is_node-path && lv_children_path && '/'. " root has empty path and name
 
       case is_node-type.
         when zif_ajson_types=>node_type-array.

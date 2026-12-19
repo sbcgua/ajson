@@ -714,11 +714,22 @@ class ltcl_serializer_test definition final
     methods empty_set for testing raising zcx_ajson_error.
     methods escape_string for testing raising zcx_ajson_error.
     methods escape_control_chars for testing raising zcx_ajson_error.
+    methods slash_key_roundtrip for testing raising zcx_ajson_error.
     methods empty for testing raising zcx_ajson_error.
 
 endclass.
 
 class ltcl_serializer_test implementation.
+
+  method slash_key_roundtrip.
+    data li_json type ref to zif_ajson.
+    data li_roundtrip type ref to zif_ajson.
+
+    li_json = zcl_ajson=>parse( '{"a/b":[1],"a":{"b":[2]}}' ).
+    li_roundtrip = zcl_ajson=>parse( li_json->stringify( ) ).
+    cl_abap_unit_assert=>assert_equals(
+      act = li_roundtrip->mt_json_tree exp = li_json->mt_json_tree ).
+  endmethod.
 
   method sample_json.
 
@@ -2999,6 +3010,8 @@ class ltcl_writer_test implementation.
     cl_abap_unit_assert=>assert_equals(
       act = li_json->get_integer( |/a\tb/plain/c\td/other| ) exp = 2 ).
     cl_abap_unit_assert=>assert_equals( act = lines( li_json->mt_json_tree ) exp = 6 ).
+    cl_abap_unit_assert=>assert_equals(
+      act = li_json->stringify( ) exp = '{"a/b":{"plain":{"c/d":{"other":2,"value":1}}}}' ).
   endmethod.
 
   method set_value.
