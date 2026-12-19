@@ -65,6 +65,69 @@ payload = r->slice( '/payload' ).
 
 Performance tip: note, that slice creates a copy of the JSON tree, and so increases memory consumtion which may be an issue in some cases.
 
+Pass `iv_in_place = abap_true` to create a live view without copying the subtree:
+
+```abap
+payload = r->slice( iv_path = '/payload' iv_in_place = abap_true ).
+payload->set_string( iv_path = '/status' iv_val = 'processed' ).
+" r now contains /payload/status = "processed"
+```
+
+Paths on a view are relative to its root. Views can be sliced and iterated again;
+saved references continue to address their own subtrees. Omitting `iv_in_place`
+still returns an independent copy, even when slicing a view.
+
+A view supports changes inside its subtree. Replacing or deleting its root with
+`set( '/' )`, `delete( '/' )`, or `clear()` raises `zcx_ajson_error`. Clearing the
+root through `touch_array( iv_path = '/' iv_clear = abap_true )` is also rejected.
+An array view supports `push( iv_path = '/' ... )`.
+
+Options are inherited when the view is created and can be changed locally.
+Freezing a view prevents writes through it and its derived views; freezing the
+original JSON prevents writes through every view. Cloning produces an independent,
+writable JSON instance. Bulk operations such as `stringify`, `to_abap`, `filter`,
+and `map` materialize the viewed subtree internally.
+
+The public `mt_json_tree` table is empty on views. Use interface methods or
+`iterate_nodes` to access their contents, or `clone()` to obtain a normal instance
+with a populated table. The utilities `diff`, `merge`, and `is_equal` still require
+normal instances: clone views before supplying them. Merging those clones changes
+the clone, not the original view's owner.
+
+## Iterating node records
+
+`iterate_nodes()` returns `zif_ajson_node_iterator`, which yields `ty_node` records
+by value. Changing a returned record does not modify the JSON.
+
+```abap
+data nodes type ref to zif_ajson_node_iterator.
+data node type zif_ajson_types=>ty_node.
+
+nodes = payload->iterate_nodes( ).
+while nodes->has_next( ) = abap_true.
+  node = nodes->next( ).
+  " node-path and node-name are relative to payload
+endwhile.
+```
+
+With no parameters, traversal includes every node and the root. `iv_path`
+restricts traversal to a subtree, including the selected node. Set
+`iv_children_only = abap_true` to return only its immediate children, excluding
+the selected node. Missing paths have no records; scalar and empty-container
+nodes have no children. Full traversal uses `path/name` table order. Immediate
+array children use numeric index order, and object children use alphabetical
+name order; `keep_item_order` does not change node-iterator ordering.
+
+Node iterators detect writes to the original JSON, including writes through other
+views. After a write, `next()` raises `zcx_ajson_error` before accessing the changed
+tree. `has_next()` reports the iterator's previous traversal state; it does not
+validate the revision. No lock is acquired, and no close/unlock call is required.
+When exhausted without a write, `next()` returns an initial record.
+
+Use the writable item iterators described in [Utilities](90-utilities.md) when
+modifying items during traversal. They snapshot child paths before returning any
+items, so edits inside an item do not invalidate the remaining iteration.
+
 ## Getting node type
 
 In some case you might want to know node type prior to accessing it first. Type can be 'str', 'num', 'null', 'bool', 'object', 'array'.

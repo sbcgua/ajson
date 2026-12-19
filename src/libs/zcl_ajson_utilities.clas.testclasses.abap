@@ -700,7 +700,6 @@ class ltcl_json_utils implementation.
     data li_base type ref to zif_ajson.
     data li_iterator type ref to zif_ajson_iterator.
     data li_json_item type ref to zif_ajson.
-    data lx type ref to zcx_ajson_error.
     data lv_num type i.
 
     li_base = zcl_ajson=>parse( ltcl_parser_test=>sample_json( ) ).
@@ -711,6 +710,7 @@ class ltcl_json_utils implementation.
 
     li_iterator = zcl_ajson_utilities=>iterate_array(
       ii_json = li_base
+      iv_in_place = abap_true
       iv_path = '/issues' ).
     while li_iterator->has_next( ) = abap_true.
       lv_num = lv_num + 1.
@@ -729,4 +729,160 @@ class ltcl_json_utils implementation.
 
   endmethod.
 
+endclass.
+
+class ltcl_writable_iterator definition final for testing risk level harmless duration short.
+  private section.
+    methods nested_arrays for testing raising zcx_ajson_error.
+    methods nested_objects for testing raising zcx_ajson_error.
+    methods retained_items for testing raising zcx_ajson_error.
+    methods copy_mode for testing raising zcx_ajson_error.
+    methods special_member_names for testing raising zcx_ajson_error.
+    methods item_structure_changes for testing raising zcx_ajson_error.
+endclass.
+
+class ltcl_writable_iterator implementation.
+  method nested_arrays.
+    data li_json type ref to zif_ajson.
+    data li_outer type ref to zif_ajson_iterator.
+    data li_inner type ref to zif_ajson_iterator.
+    data li_outer_item type ref to zif_ajson.
+    data li_item type ref to zif_ajson.
+    data lv_count type i.
+
+    li_json = zcl_ajson=>parse( '{"items":[{"groups":[{"id":1},{"id":2}]},{"groups":[{"id":3}]}]}' ).
+    li_outer = zcl_ajson_utilities=>iterate_array(
+      ii_json = li_json iv_path = '/items' iv_in_place = abap_true ).
+    while li_outer->has_next( ) = abap_true.
+      li_outer_item = li_outer->next( ).
+      li_inner = zcl_ajson_utilities=>iterate_array(
+        ii_json = li_outer_item iv_path = '/groups' iv_in_place = abap_true ).
+      while li_inner->has_next( ) = abap_true.
+        li_item = li_inner->next( ).
+        lv_count = lv_count + 1.
+        li_item->set_integer( iv_path = '/n' iv_val = lv_count ).
+      endwhile.
+    endwhile.
+    cl_abap_unit_assert=>assert_equals( act = lv_count exp = 3 ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/items/1/groups/1/n' ) exp = 1 ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/items/1/groups/2/n' ) exp = 2 ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/items/2/groups/1/n' ) exp = 3 ).
+  endmethod.
+
+  method nested_objects.
+    data li_json type ref to zif_ajson.
+    data li_outer type ref to zif_ajson_iterator.
+    data li_inner type ref to zif_ajson_iterator.
+    data li_outer_item type ref to zif_ajson.
+    data li_item type ref to zif_ajson.
+
+    li_json = zcl_ajson=>parse( '{"items":{"b":{"details":{"n":2}},"a":{"details":{"n":1}}}}' ).
+    li_outer = zcl_ajson_utilities=>iterate_object(
+      ii_json = li_json iv_path = '/items' iv_in_place = abap_true ).
+    while li_outer->has_next( ) = abap_true.
+      li_outer_item = li_outer->next( ).
+      li_inner = zcl_ajson_utilities=>iterate_object(
+        ii_json = li_outer_item iv_path = '/' iv_in_place = abap_true ).
+      li_item = li_inner->next( ).
+      li_item->set_integer( iv_path = '/new' iv_val = li_item->get_integer( '/n' ) ).
+      cl_abap_unit_assert=>assert_false( li_inner->has_next( ) ).
+    endwhile.
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/items/a/details/new' ) exp = 1 ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/items/b/details/new' ) exp = 2 ).
+  endmethod.
+
+  method retained_items.
+    data li_json type ref to zif_ajson.
+    data li_iterator type ref to zif_ajson_iterator.
+    data li_first type ref to zif_ajson.
+    data li_item type ref to zif_ajson.
+    data lv_count type i.
+    data begin of ls_item.
+    data id type i.
+    data end of ls_item.
+
+    li_json = zcl_ajson=>parse( '{"items":[]}' ).
+    do 12 times.
+      ls_item-id = sy-index.
+      li_json->push( iv_path = '/items' iv_val = ls_item ).
+    enddo.
+    li_iterator = zcl_ajson_utilities=>iterate_array(
+      ii_json = li_json iv_path = '/items' iv_in_place = abap_true ).
+    while li_iterator->has_next( ) = abap_true.
+      li_item = li_iterator->next( ).
+      lv_count = lv_count + 1.
+      cl_abap_unit_assert=>assert_equals( act = li_item->get_integer( '/id' ) exp = lv_count ).
+      if li_first is not bound.
+        li_first = li_item.
+      endif.
+    endwhile.
+    cl_abap_unit_assert=>assert_equals( act = lv_count exp = 12 ).
+    cl_abap_unit_assert=>assert_initial( li_iterator->next( ) ).
+    li_first->set_integer( iv_path = '/n' iv_val = 100 ).
+    li_item->set_integer( iv_path = '/n' iv_val = 1200 ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/items/1/n' ) exp = 100 ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/items/12/n' ) exp = 1200 ).
+    cl_abap_unit_assert=>assert_initial( li_item->mt_json_tree ).
+  endmethod.
+
+  method copy_mode.
+    data li_json type ref to zif_ajson.
+    data li_view type ref to zif_ajson.
+    data li_iterator type ref to zif_ajson_iterator.
+    data li_item type ref to zif_ajson.
+
+    li_json = zcl_ajson=>parse( '{"a":{"items":[{"n":1}]}}' ).
+    li_view = li_json->slice( iv_path = '/a' iv_in_place = abap_true ).
+    li_iterator = zcl_ajson_utilities=>iterate_array( ii_json = li_view iv_path = '/items' ).
+    li_item = li_iterator->next( ).
+    cl_abap_unit_assert=>assert_not_initial( li_item->mt_json_tree ).
+    li_item->set_integer( iv_path = '/n' iv_val = 2 ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/a/items/1/n' ) exp = 1 ).
+    li_iterator = zcl_ajson_utilities=>iterate_object( ii_json = li_json iv_path = '/a' ).
+    li_item = li_iterator->next( ).
+    li_item->push( iv_path = '/' iv_val = 3 ).
+    cl_abap_unit_assert=>assert_false( li_json->exists( '/a/items/2' ) ).
+  endmethod.
+
+  method special_member_names.
+    data li_json type ref to zif_ajson.
+    data li_iterator type ref to zif_ajson_iterator.
+    data li_item type ref to zif_ajson.
+    data lv_count type i.
+
+    li_json = zcl_ajson=>parse( '{"items":{"a/b":{"v":1},"a*":{"v":2},"ab":{"v":3}}}' ).
+    li_iterator = zcl_ajson_utilities=>iterate_object(
+      ii_json = li_json iv_path = '/items' iv_in_place = abap_true ).
+    while li_iterator->has_next( ) = abap_true.
+      li_item = li_iterator->next( ).
+      li_item->set_integer( iv_path = '/n' iv_val = li_item->get_integer( '/v' ) ).
+      lv_count = lv_count + 1.
+    endwhile.
+    cl_abap_unit_assert=>assert_equals( act = lv_count exp = 3 ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( |/items/a\tb/n| ) exp = 1 ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/items/a*/n' ) exp = 2 ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/items/ab/n' ) exp = 3 ).
+  endmethod.
+
+  method item_structure_changes.
+    data li_json type ref to zif_ajson.
+    data li_iterator type ref to zif_ajson_iterator.
+    data li_item type ref to zif_ajson.
+    data lv_count type i.
+
+    li_json = zcl_ajson=>parse( '{"items":[{"old":{"x":1}},{"old":{"x":2}}]}' ).
+    li_iterator = zcl_ajson_utilities=>iterate_array(
+      ii_json = li_json iv_path = '/items' iv_in_place = abap_true ).
+    while li_iterator->has_next( ) = abap_true.
+      li_item = li_iterator->next( ).
+      lv_count = lv_count + 1.
+      li_item->delete( '/old' )->set_integer( iv_path = '/new/deep/n' iv_val = lv_count ).
+      li_item->touch_array( '/array' )->push( iv_path = '/array' iv_val = lv_count ).
+    endwhile.
+    cl_abap_unit_assert=>assert_equals( act = lv_count exp = 2 ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/items/1/new/deep/n' ) exp = 1 ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/items/2/array/1' ) exp = 2 ).
+    cl_abap_unit_assert=>assert_false( li_json->exists( '/items/1/old' ) ).
+    cl_abap_unit_assert=>assert_false( li_json->exists( '/items/2/old' ) ).
+  endmethod.
 endclass.

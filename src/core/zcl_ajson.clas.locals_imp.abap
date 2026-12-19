@@ -1621,15 +1621,18 @@ class lcl_abap_to_json implementation.
 
   method convert_ajson.
 
-    field-symbols <src> like line of ct_nodes.
+    data li_nodes type ref to zif_ajson_node_iterator.
+    data ls_node type zif_ajson_types=>ty_node.
     field-symbols <dst> like line of ct_nodes.
 
     if io_json is not bound.
       return.
     endif.
 
-    loop at io_json->mt_json_tree assigning <src>.
-      append <src> to ct_nodes assigning <dst>.
+    li_nodes = io_json->iterate_nodes( ).
+    while li_nodes->has_next( ) = abap_true.
+      ls_node = li_nodes->next( ).
+      append ls_node to ct_nodes assigning <dst>.
 
       if <dst>-path is initial and <dst>-name is initial. " root node
         <dst>-path  = is_prefix-path.
@@ -1639,7 +1642,7 @@ class lcl_abap_to_json implementation.
       else.
         <dst>-path = is_prefix-path && is_prefix-name && <dst>-path.
       endif.
-    endloop.
+    endwhile.
 
   endmethod.
 
@@ -2310,4 +2313,126 @@ class lcl_mutator_queue implementation.
 
   endmethod.
 
+endclass.
+
+**********************************************************************
+* NODE ITERATOR
+**********************************************************************
+
+class lcl_tree_iterator definition final.
+  public section.
+    interfaces zif_ajson_node_iterator.
+    methods constructor
+      importing
+        ir_tree type ref to zif_ajson_types=>ty_nodes_ts
+        ir_revision type ref to i
+        iv_base_path type string
+        iv_path type string
+        iv_children_only type abap_bool.
+  private section.
+    data mr_tree type ref to zif_ajson_types=>ty_nodes_ts.
+    data mr_revision type ref to i.
+    data mv_revision type i.
+    data mv_scope_path type string.
+    data mv_base_path type string.
+    data ms_base_root type zif_ajson_types=>ty_path_name.
+    data ms_next type zif_ajson_types=>ty_node.
+    data mv_index type i.
+    data mv_has_next type abap_bool.
+    data mv_children_only type abap_bool.
+    data mv_array type abap_bool.
+    data mv_root_pending type abap_bool.
+    methods find_children.
+    methods advance.
+endclass.
+
+class lcl_tree_iterator implementation.
+  method constructor.
+    data ls_root type zif_ajson_types=>ty_path_name.
+
+    mr_tree = ir_tree.
+    mr_revision = ir_revision.
+    mv_revision = mr_revision->*.
+    mv_base_path = zcl_ajson=>normalize_path( iv_base_path ).
+    mv_scope_path = zcl_ajson=>normalize_path( iv_path ).
+    mv_children_only = iv_children_only.
+    ms_base_root = lcl_utils=>split_path( mv_base_path ).
+    ls_root = lcl_utils=>split_path( iv_path ).
+    read table mr_tree->* into ms_next
+      with table key path = ls_root-path name = ls_root-name.
+    if sy-subrc <> 0.
+      return.
+    endif.
+    mv_array = boolc( ms_next-type = zif_ajson_types=>node_type-array ).
+    if mv_children_only = abap_true.
+      find_children( ).
+    else.
+      mv_root_pending = abap_true.
+      mv_has_next = abap_true.
+    endif.
+  endmethod.
+
+  method find_children.
+    clear mv_has_next.
+    if mv_children_only = abap_true and mv_array = abap_true.
+      loop at mr_tree->* into ms_next using key array_index where path = mv_scope_path.
+        mv_index = sy-tabix.
+        mv_has_next = abap_true.
+        exit.
+      endloop.
+    else.
+      read table mr_tree->* into ms_next with key path = mv_scope_path.
+      if sy-subrc = 0.
+        mv_index = sy-tabix.
+        mv_has_next = abap_true.
+      endif.
+    endif.
+  endmethod.
+
+  method advance.
+    if mv_root_pending = abap_true.
+      clear mv_root_pending.
+      find_children( ).
+      return.
+    endif.
+
+    mv_index = mv_index + 1.
+    if mv_children_only = abap_true and mv_array = abap_true.
+      clear mv_has_next.
+      loop at mr_tree->* into ms_next using key array_index from mv_index to mv_index.
+        mv_has_next = boolc( ms_next-path = mv_scope_path ).
+      endloop.
+      return.
+    endif.
+    read table mr_tree->* index mv_index into ms_next.
+    if sy-subrc <> 0.
+      clear mv_has_next.
+    elseif mv_children_only = abap_true.
+      mv_has_next = boolc( ms_next-path = mv_scope_path ).
+    elseif strlen( ms_next-path ) < strlen( mv_scope_path ).
+      clear mv_has_next.
+    else.
+      mv_has_next = boolc( substring( val = ms_next-path len = strlen( mv_scope_path ) ) = mv_scope_path ).
+    endif.
+  endmethod.
+
+  method zif_ajson_node_iterator~has_next.
+    rv_yes = mv_has_next.
+  endmethod.
+
+  method zif_ajson_node_iterator~next.
+    if mr_revision->* <> mv_revision.
+      zcx_ajson_error=>raise( 'JSON changed during node iteration' ).
+    endif.
+    if mv_has_next = abap_false.
+      return.
+    endif.
+    rs_node = ms_next.
+    if rs_node-path = ms_base_root-path and rs_node-name = ms_base_root-name.
+      clear: rs_node-path, rs_node-name, rs_node-order.
+    else.
+      rs_node-path = substring( val = rs_node-path off = strlen( mv_base_path ) - 1 ).
+    endif.
+    advance( ).
+  endmethod.
 endclass.
