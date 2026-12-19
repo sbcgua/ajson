@@ -2704,6 +2704,7 @@ class ltcl_writer_test definition final
 
     methods set_ajson for testing raising zcx_ajson_error.
     methods set_value for testing raising zcx_ajson_error.
+    methods set_escaped_parents for testing raising zcx_ajson_error.
     methods ignore_empty for testing raising zcx_ajson_error.
     methods set_obj for testing raising zcx_ajson_error.
     methods set_obj_w_date_time for testing raising zcx_ajson_error.
@@ -2928,6 +2929,19 @@ class ltcl_writer_test implementation.
       act = lo_cut->mt_json_tree
       exp = lo_nodes->sorted( ) ).
 
+  endmethod.
+
+  method set_escaped_parents.
+    data li_json type ref to zif_ajson.
+
+    li_json = zcl_ajson=>parse( '{}' ).
+    li_json->set_integer( iv_path = |/a\tb/plain/c\td/value| iv_val = 1 ).
+    li_json->set_integer( iv_path = |/a\tb/plain/c\td/other| iv_val = 2 ).
+    cl_abap_unit_assert=>assert_equals(
+      act = li_json->get_integer( |/a\tb/plain/c\td/value| ) exp = 1 ).
+    cl_abap_unit_assert=>assert_equals(
+      act = li_json->get_integer( |/a\tb/plain/c\td/other| ) exp = 2 ).
+    cl_abap_unit_assert=>assert_equals( act = lines( li_json->mt_json_tree ) exp = 6 ).
   endmethod.
 
   method set_value.

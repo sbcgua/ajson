@@ -258,8 +258,11 @@ CLASS ZCL_AJSON IMPLEMENTATION.
     data lr_node_parent like rr_end_node.
     data lv_cur_path type string.
     data lv_cur_name type string.
+    data lv_encoded_name type string.
+    data lv_has_escaped_names type abap_bool.
     data ls_new_node like line of mt_json_tree.
 
+    lv_has_escaped_names = boolc( iv_path ca cl_abap_char_utilities=>horizontal_tab ).
     split iv_path at '/' into table lt_path.
     delete lt_path where table_line is initial.
 
@@ -285,14 +288,16 @@ CLASS ZCL_AJSON IMPLEMENTATION.
         ls_new_node-type = zif_ajson_types=>node_type-object.
         insert ls_new_node into table mt_json_tree reference into rr_end_node.
       endif.
-      lv_cur_path = lv_cur_path && replace(
-        val = lv_cur_name sub = '/' with = cl_abap_char_utilities=>horizontal_tab occ = 0 ) && '/'.
-      read table lt_path index sy-index into lv_cur_name.
+      lv_cur_path = lv_cur_path && lv_encoded_name && '/'.
+      read table lt_path index sy-index into lv_encoded_name.
       if sy-subrc <> 0.
         exit. " no more segments
       endif.
-      lv_cur_name = replace(
-        val = lv_cur_name sub = cl_abap_char_utilities=>horizontal_tab with = '/' occ = 0 ).
+      lv_cur_name = lv_encoded_name.
+      if lv_has_escaped_names = abap_true.
+        lv_cur_name = replace(
+          val = lv_cur_name sub = cl_abap_char_utilities=>horizontal_tab with = '/' occ = 0 ).
+      endif.
     enddo.
 
   endmethod.
