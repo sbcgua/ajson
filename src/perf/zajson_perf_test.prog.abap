@@ -132,6 +132,7 @@ class lcl_app definition final inheriting from lcl_runner_base.
     methods iterate_read_in_place raising cx_static_check.
     methods iterate_write_copy raising cx_static_check.
     methods iterate_write_in_place raising cx_static_check.
+    methods iterate_write_large_in_place raising cx_static_check.
     methods prepare_iteration raising cx_static_check.
     methods iterate_items
       importing
@@ -183,6 +184,9 @@ class lcl_app definition final inheriting from lcl_runner_base.
     data mo_complex type ref to zif_ajson.
     data mo_for_slice type ref to zif_ajson.
     data mo_for_iteration type ref to zif_ajson.
+    constants mc_long_array_rows type i value 5000.
+    constants mc_long_array_fields type i value 20.
+    data mv_large_write_round type i.
 
     data mv_deep_path type string.
 
@@ -287,6 +291,37 @@ class lcl_app implementation.
 
   method iterate_write_in_place.
     iterate_items( iv_in_place = abap_true iv_write = abap_true ).
+  endmethod.
+
+  method iterate_write_large_in_place.
+    data li_iterator type ref to zif_ajson_iterator.
+    data li_item type ref to zif_ajson.
+    data lv_count type i.
+
+    " Reuse the prepared 5,000-object array with 20 string fields per object.
+    " Include the round so each overwrite changes the previous value.
+    mv_large_write_round = mv_large_write_round + 1.
+    li_iterator = zcl_ajson_utilities=>iterate_array(
+      ii_json = mo_long_array
+      iv_path = '/'
+      iv_in_place = abap_true ).
+    while li_iterator->has_next( ) = abap_true.
+      li_item = li_iterator->next( ).
+      lv_count = lv_count + 1.
+      li_item->set_string( iv_path = '/C1' iv_val = |C1:{ mv_large_write_round }:{ lv_count }| ).
+      li_item->set_string( iv_path = '/C2' iv_val = |C2:{ mv_large_write_round }:{ lv_count }| ).
+    endwhile.
+
+    assert lv_count = mc_long_array_rows.
+    assert mo_long_array->get_string( '/1/C1' ) = |C1:{ mv_large_write_round }:1|.
+    assert mo_long_array->get_string( '/1/C2' ) = |C2:{ mv_large_write_round }:1|.
+    assert mo_long_array->get_string( |/{ mc_long_array_rows }/C1| )
+      = |C1:{ mv_large_write_round }:{ mc_long_array_rows }|.
+    assert mo_long_array->get_string( |/{ mc_long_array_rows }/C2| )
+      = |C2:{ mv_large_write_round }:{ mc_long_array_rows }|.
+    assert mo_long_array->get_string( '/1/C3' ) = '3'.
+    assert mo_long_array->get_string( |/{ mc_long_array_rows }/C3| )
+      = |{ ( mc_long_array_rows - 1 ) * mc_long_array_fields + 3 }|.
   endmethod.
 
   method prepare_slice.
@@ -411,13 +446,10 @@ class lcl_app implementation.
 
   method prepare_long_array.
 
-    constants lc_fields  type i value 20.
-    constants lc_tabrows type i value 5000.
-
-    prepare_long_array_container( iv_fields = lc_fields ).
+    prepare_long_array_container( iv_fields = mc_long_array_fields ).
     prepare_long_array_str(
-      iv_fields = lc_fields
-      iv_lines  = lc_tabrows ).
+      iv_fields = mc_long_array_fields
+      iv_lines  = mc_long_array_rows ).
 
   endmethod.
 
@@ -693,6 +725,7 @@ class lcl_app implementation.
       lo_app->run( iv_method = 'iterate_write_copy' iv_times = 5 ).
       lo_app->run( iv_method = 'iterate_read_in_place' iv_times = 5 ).
       lo_app->run( iv_method = 'iterate_write_in_place' iv_times = 5 ).
+      lo_app->run( iv_method = 'iterate_write_large_in_place' iv_times = 5 ).
 
     catch cx_root into lx.
       lv_tmp = lx->get_text( ).
