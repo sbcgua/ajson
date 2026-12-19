@@ -271,6 +271,18 @@ CLASS ZCL_AJSON IMPLEMENTATION.
     data lv_has_escaped_names type abap_bool.
     data ls_new_node like line of mt_json_tree.
 
+    if mt_json_tree is not initial.
+      if iv_path = '/'.
+        read table mt_json_tree reference into rr_end_node
+          with table key path = '' name = ''.
+      else.
+        rr_end_node = get_item( iv_path ).
+      endif.
+      if rr_end_node is bound.
+        return.
+      endif.
+    endif.
+
     lv_has_escaped_names = boolc( iv_path ca cl_abap_char_utilities=>horizontal_tab ).
     split iv_path at '/' into table lt_path.
     delete lt_path where table_line is initial.
