@@ -264,62 +264,94 @@ CLASS ZCL_AJSON IMPLEMENTATION.
   method prove_path_exists.
 
     data lt_path type string_table.
-    data lr_node_parent like rr_end_node.
+    data lv_target_path type string.
+    data lv_search_path type string.
     data lv_cur_path type string.
     data lv_cur_name type string.
     data lv_encoded_name type string.
+    data lv_offset type i.
+    data lv_name_length type i.
     data lv_has_escaped_names type abap_bool.
     data ls_new_node like line of mt_json_tree.
 
-    if mt_json_tree is not initial.
-      if iv_path = '/'.
-        read table mt_json_tree reference into rr_end_node
-          with table key path = '' name = ''.
-      else.
-        rr_end_node = get_item( iv_path ).
-      endif.
-      if rr_end_node is bound.
+    " Callers supply normalized paths with leading and trailing slashes.
+    if iv_path = '/' and mt_json_tree is not initial.
+      read table mt_json_tree reference into rr_end_node
+        with table key path = '' name = ''.
+      if sy-subrc = 0.
         return.
       endif.
     endif.
+    lv_target_path = iv_path.
+    if lv_target_path cs '//'.
+      split lv_target_path at '/' into table lt_path.
+      delete lt_path where table_line is initial.
+      lv_target_path = '/' && concat_lines_of( table = lt_path sep = '/' ).
+      if lt_path is not initial.
+        lv_target_path = lv_target_path && '/'.
+      endif.
+    endif.
+    lv_has_escaped_names = boolc( lv_target_path ca cl_abap_char_utilities=>horizontal_tab ).
+    lv_search_path = lv_target_path.
 
-    lv_has_escaped_names = boolc( iv_path ca cl_abap_char_utilities=>horizontal_tab ).
-    split iv_path at '/' into table lt_path.
-    delete lt_path where table_line is initial.
-
-    do.
-      lr_node_parent = rr_end_node.
-      read table mt_json_tree reference into rr_end_node
-        with table key
-          path = lv_cur_path
-          name = lv_cur_name.
-      if sy-subrc <> 0. " New node, assume it is always object as it has a named child, use touch_array to init array
-        mv_revision = mv_revision + 1.
-        clear ls_new_node.
-        if lr_node_parent is not initial. " if has parent
-          lr_node_parent->children = lr_node_parent->children + 1.
-          if lr_node_parent->type = zif_ajson_types=>node_type-array.
-            ls_new_node-index = lcl_utils=>validate_array_index(
-              iv_path  = lv_cur_path
-              iv_index = lv_cur_name ).
+    if mt_json_tree is not initial.
+      " Seek the nearest existing ancestor from the requested parent upwards.
+      do.
+        if lv_search_path = '/'.
+          clear: lv_cur_path, lv_cur_name.
+        else.
+          lv_offset = find( val = lv_search_path sub = '/' occ = -2 ) + 1.
+          lv_cur_path = substring( val = lv_search_path len = lv_offset ).
+          lv_name_length = strlen( lv_search_path ) - lv_offset - 1.
+          lv_cur_name = substring( val = lv_search_path off = lv_offset len = lv_name_length ).
+          if lv_has_escaped_names = abap_true.
+            lv_cur_name = replace(
+              val = lv_cur_name sub = cl_abap_char_utilities=>horizontal_tab with = '/' occ = 0 ).
           endif.
         endif.
-        ls_new_node-path = lv_cur_path.
-        ls_new_node-name = lv_cur_name.
-        ls_new_node-type = zif_ajson_types=>node_type-object.
-        insert ls_new_node into table mt_json_tree reference into rr_end_node.
-      endif.
-      lv_cur_path = lv_cur_path && lv_encoded_name && '/'.
-      read table lt_path index sy-index into lv_encoded_name.
-      if sy-subrc <> 0.
-        exit. " no more segments
-      endif.
+        read table mt_json_tree reference into rr_end_node
+          with table key path = lv_cur_path name = lv_cur_name.
+        if sy-subrc = 0 or lv_search_path = '/'.
+          exit.
+        endif.
+        lv_search_path = lv_cur_path.
+      enddo.
+    else.
+      lv_search_path = '/'.
+    endif.
+
+    if rr_end_node is not bound.
+      mv_revision = mv_revision + 1.
+      clear ls_new_node.
+      ls_new_node-type = zif_ajson_types=>node_type-object.
+      insert ls_new_node into table mt_json_tree reference into rr_end_node.
+    endif.
+
+    lv_cur_path = lv_search_path.
+    " All remaining descendants are missing; create only that suffix.
+    while lv_cur_path <> lv_target_path.
+      lv_offset = strlen( lv_cur_path ).
+      lv_name_length = find( val = lv_target_path sub = '/' off = lv_offset ) - lv_offset.
+      lv_encoded_name = substring( val = lv_target_path off = lv_offset len = lv_name_length ).
       lv_cur_name = lv_encoded_name.
       if lv_has_escaped_names = abap_true.
         lv_cur_name = replace(
           val = lv_cur_name sub = cl_abap_char_utilities=>horizontal_tab with = '/' occ = 0 ).
       endif.
-    enddo.
+      mv_revision = mv_revision + 1.
+      clear ls_new_node.
+      rr_end_node->children = rr_end_node->children + 1.
+      if rr_end_node->type = zif_ajson_types=>node_type-array.
+        ls_new_node-index = lcl_utils=>validate_array_index(
+          iv_path = lv_cur_path
+          iv_index = lv_cur_name ).
+      endif.
+      ls_new_node-path = lv_cur_path.
+      ls_new_node-name = lv_cur_name.
+      ls_new_node-type = zif_ajson_types=>node_type-object.
+      insert ls_new_node into table mt_json_tree reference into rr_end_node.
+      lv_cur_path = lv_cur_path && lv_encoded_name && '/'.
+    endwhile.
 
   endmethod.
 
