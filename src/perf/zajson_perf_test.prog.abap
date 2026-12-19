@@ -139,13 +139,6 @@ class lcl_app definition final inheriting from lcl_runner_base.
         iv_write type abap_bool
       raising
         cx_static_check.
-    methods item_iterator
-      importing
-        iv_in_place type abap_bool
-      returning
-        value(ri_iterator) type ref to zif_ajson_iterator
-      raising
-        cx_static_check.
 
     class-methods main.
     methods prepare.
@@ -190,7 +183,6 @@ class lcl_app definition final inheriting from lcl_runner_base.
     data mo_complex type ref to zif_ajson.
     data mo_for_slice type ref to zif_ajson.
     data mo_for_iteration type ref to zif_ajson.
-    data mv_in_place_supported type abap_bool.
 
     data mv_deep_path type string.
 
@@ -233,10 +225,9 @@ class lcl_app implementation.
     data lt_items type string_table.
     data lv_payload type string.
     data lv_item type string.
-    data li_iterator type ref to zif_ajson_iterator.
 
     " Wide nested items make the cost of copying each subtree visible.
-    " Preparation and feature detection are outside the timed methods.
+    " Preparation is outside the timed methods.
     lv_payload = prepare_json_object( iv_fields = 32 ).
     do 500 times.
       lv_item = |\{"id":{ sy-index },"num":0,"details":{ lv_payload }\}|.
@@ -245,32 +236,6 @@ class lcl_app implementation.
     mo_for_iteration = zcl_ajson=>parse(
       `{"items":[` && concat_lines_of( table = lt_items sep = `,` ) && `],"unrelated":` &&
       prepare_json_object( iv_fields = 1000 ) && `}` ).
-
-    " Dynamic invocation lets this report be committed and run before the feature.
-    try.
-      li_iterator = item_iterator( abap_true ).
-      mv_in_place_supported = abap_true.
-    catch cx_sy_dyn_call_param_not_found.
-      mv_in_place_supported = abap_false.
-    endtry.
-
-  endmethod.
-
-  method item_iterator.
-
-    if iv_in_place = abap_true.
-      call method ('ZCL_AJSON_UTILITIES')=>('ITERATE_ARRAY')
-        exporting
-          ii_json = mo_for_iteration
-          iv_path = `/items`
-          iv_in_place = abap_true
-        receiving
-          ri_iterator = ri_iterator.
-    else.
-      ri_iterator = zcl_ajson_utilities=>iterate_array(
-        ii_json = mo_for_iteration
-        iv_path = `/items` ).
-    endif.
 
   endmethod.
 
@@ -282,7 +247,10 @@ class lcl_app implementation.
     data lv_id type i.
     data lv_sum type i.
 
-    li_iterator = item_iterator( iv_in_place ).
+    li_iterator = zcl_ajson_utilities=>iterate_array(
+      ii_json = mo_for_iteration
+      iv_path = `/items`
+      iv_in_place = iv_in_place ).
     while li_iterator->has_next( ) = abap_true.
       li_item = li_iterator->next( ).
       lv_id = li_item->get_integer( `/id` ).
@@ -723,12 +691,8 @@ class lcl_app implementation.
       lo_app->prepare_iteration( ).
       lo_app->run( iv_method = 'iterate_read_copy' iv_times = 5 ).
       lo_app->run( iv_method = 'iterate_write_copy' iv_times = 5 ).
-      if lo_app->mv_in_place_supported = abap_true.
-        lo_app->run( iv_method = 'iterate_read_in_place' iv_times = 5 ).
-        lo_app->run( iv_method = 'iterate_write_in_place' iv_times = 5 ).
-      else.
-        write: / 'In-place iteration unavailable; copy baselines only'.
-      endif.
+      lo_app->run( iv_method = 'iterate_read_in_place' iv_times = 5 ).
+      lo_app->run( iv_method = 'iterate_write_in_place' iv_times = 5 ).
 
     catch cx_root into lx.
       lv_tmp = lx->get_text( ).
