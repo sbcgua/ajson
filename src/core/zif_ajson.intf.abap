@@ -17,6 +17,7 @@ interface zif_ajson
 
   " DATA
 
+  " In-place slices expose their nodes through iterate_nodes; this table is empty.
   data mt_json_tree type zif_ajson_types=>ty_nodes_ts read-only.
 
   " CLONING
@@ -136,8 +137,18 @@ interface zif_ajson
   methods slice
     importing
       iv_path type string
+      iv_in_place type abap_bool default abap_false
     returning
       value(ri_json) type ref to zif_ajson.
+
+  " Subtree records include the selected root and use paths relative to this JSON.
+  " Immediate children use numeric array order or alphabetical object order.
+  methods iterate_nodes
+    importing
+      iv_path type string default '/'
+      iv_children_only type abap_bool default abap_false
+    returning
+      value(ri_iterator) type ref to zif_ajson_node_iterator.
 
   methods to_abap
     importing

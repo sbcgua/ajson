@@ -201,6 +201,11 @@ w->touch_array( '/array2' ).
 " => { "array": ..., "array2": [] }
 ```
 
+`set` and `push` also accept live views as JSON values, including view references
+inside ABAP structures and tables. The viewed subtree is copied into the
+destination; subsequent changes to the source view do not change that copy. See
+[Segment slicing](40-reading.md#segment-slicing) for creating views.
+
 ### Known issues
 
 - removing an array item in the middle of array will not renumber the items

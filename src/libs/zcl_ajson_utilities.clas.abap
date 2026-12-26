@@ -53,6 +53,7 @@ class zcl_ajson_utilities definition
       importing
         ii_json type ref to zif_ajson
         iv_path type string
+        iv_in_place type abap_bool default abap_false
       returning
         value(ri_iterator) type ref to zif_ajson_iterator
       raising
@@ -61,6 +62,7 @@ class zcl_ajson_utilities definition
       importing
         ii_json type ref to zif_ajson
         iv_path type string
+        iv_in_place type abap_bool default abap_false
       returning
         value(ri_iterator) type ref to zif_ajson_iterator
       raising
@@ -335,10 +337,11 @@ CLASS ZCL_AJSON_UTILITIES IMPLEMENTATION.
 
   method iterate_array.
 
-    create object ri_iterator type lcl_node_iterator
+    create object ri_iterator type lcl_json_iterator
       exporting
         iv_node_type = zif_ajson_types=>node_type-array
         ii_json = ii_json
+        iv_in_place = iv_in_place
         iv_path = iv_path.
 
   endmethod.
@@ -346,10 +349,11 @@ CLASS ZCL_AJSON_UTILITIES IMPLEMENTATION.
 
   method iterate_object.
 
-    create object ri_iterator type lcl_node_iterator
+    create object ri_iterator type lcl_json_iterator
       exporting
         iv_node_type = zif_ajson_types=>node_type-object
         ii_json = ii_json
+        iv_in_place = iv_in_place
         iv_path = iv_path.
 
   endmethod.

@@ -28,9 +28,9 @@ Notes:
     lo_util       type ref to zcl_ajson_utilities,
     lv_original   type string,
     lv_comparison type string,
-    lo_insert     type ref to zcl_ajson,
-    lo_delete     type ref to zcl_ajson,
-    lo_change     type ref to zcl_ajson.
+    lo_insert     type ref to zif_ajson,
+    lo_delete     type ref to zif_ajson,
+    lo_change     type ref to zif_ajson.
 
   lv_original = '{"a":1,"b":"B","e":[],"f":[5]}'.
   
@@ -110,3 +110,35 @@ Sometimes you need to iterate through the object or array items. The "native" wa
 ```
 
 Similaryly, `iterate_object()` would iterate through the member nodes (in alphabetical order).
+
+Both factories accept `iv_in_place = abap_true` to return live views:
+
+```abap
+li_iterator = zcl_ajson_utilities=>iterate_array(
+  ii_json = li_json
+  iv_path = '/issues'
+  iv_in_place = abap_true ).
+while li_iterator->has_next( ) = abap_true.
+  li_array_item = li_iterator->next( ).
+  li_array_item->set_boolean( iv_path = '/processed' iv_val = abap_true ).
+endwhile.
+" Each /issues/N/processed was updated on li_json itself.
+```
+
+The iterator snapshots the immediate child paths at construction, without copying
+the item subtrees. Arrays are visited in numeric index order and objects in
+alphabetical name order. Nested iterators can be created on the returned items;
+each factory's `iv_in_place` flag determines whether its items are views or copies.
+Retaining an item reference keeps it bound to that item after iteration advances.
+
+Changes inside items are supported, including adding and deleting descendants
+and pushing into their arrays. Do not add, remove, or replace the iterated items
+through another reference while traversing them. Replacing/deleting a view's root
+is rejected. With the default `iv_in_place = abap_false`, edits affect only the
+independent copies returned by `next()`.
+
+Views expose an empty `mt_json_tree`; access them through methods or
+`iterate_nodes`. `diff`, `merge`, and `is_equal` still read raw trees and require
+cloning view inputs first. Direct view support is tracked in
+[issue #236](https://github.com/sbcgua/ajson/issues/236) for a separate PR. See
+[Reading](40-reading.md) for view options, freezing, and node-record traversal.

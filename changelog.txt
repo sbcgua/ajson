@@ -10,6 +10,8 @@ Legend
 
 v1.2.1, ???
 -------------------
++ [MAJOR] writable in-place views via `slice`, `iterate_array`, and `iterate_object` with `iv_in_place = abap_true`, avoiding subtree copies (which is also faster). Existing calls still return independent copies. Views expose an empty `mt_json_tree`; `diff`, `merge`, and `is_equal` require cloned inputs until #236.
++ `iterate_nodes` method for traversing JSON node records by value, including view-relative paths and invalidation on writes. An alternative to reading `mt_json_tree` directly.
 * Keep ajson free of ATC and extended check findings in ABAP Cloud (#233 @oblomov-dev)
 
 v1.2.0, 2026-12-05

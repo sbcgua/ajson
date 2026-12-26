@@ -714,11 +714,22 @@ class ltcl_serializer_test definition final
     methods empty_set for testing raising zcx_ajson_error.
     methods escape_string for testing raising zcx_ajson_error.
     methods escape_control_chars for testing raising zcx_ajson_error.
+    methods slash_key_roundtrip for testing raising zcx_ajson_error.
     methods empty for testing raising zcx_ajson_error.
 
 endclass.
 
 class ltcl_serializer_test implementation.
+
+  method slash_key_roundtrip.
+    data li_json type ref to zif_ajson.
+    data li_roundtrip type ref to zif_ajson.
+
+    li_json = zcl_ajson=>parse( '{"a/b":[1],"a":{"b":[2]}}' ).
+    li_roundtrip = zcl_ajson=>parse( li_json->stringify( ) ).
+    cl_abap_unit_assert=>assert_equals(
+      act = li_roundtrip->mt_json_tree exp = li_json->mt_json_tree ).
+  endmethod.
 
   method sample_json.
 
@@ -1212,6 +1223,7 @@ class ltcl_reader_test definition final
     methods value_string for testing raising zcx_ajson_error.
     methods members for testing raising zcx_ajson_error.
     methods slice for testing raising zcx_ajson_error.
+    methods slice_middle_subtree for testing raising zcx_ajson_error.
     methods array_to_string_table for testing raising zcx_ajson_error.
     methods get_date for testing raising zcx_ajson_error.
     methods get_timestamp for testing raising zcx_ajson_error.
@@ -1222,6 +1234,20 @@ endclass.
 class zcl_ajson definition local friends ltcl_reader_test.
 
 class ltcl_reader_test implementation.
+
+  method slice_middle_subtree.
+    data li_json type ref to zif_ajson.
+    data li_copy type ref to zif_ajson.
+    data li_expected type ref to zif_ajson.
+
+    li_json = zcl_ajson=>parse( '{"a":0,"m":{"direct":1,"nested":{"x":2}},"ma":{"x":3},"z":4}' ).
+    li_expected = zcl_ajson=>parse( '{"direct":1,"nested":{"x":2}}' ).
+    li_copy = li_json->slice( '/m' ).
+    cl_abap_unit_assert=>assert_equals(
+      act = li_copy->mt_json_tree exp = li_expected->mt_json_tree ).
+    li_copy->set_integer( iv_path = '/nested/x' iv_val = 5 ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/m/nested/x' ) exp = 2 ).
+  endmethod.
 
   method slice.
 
@@ -2704,6 +2730,9 @@ class ltcl_writer_test definition final
 
     methods set_ajson for testing raising zcx_ajson_error.
     methods set_value for testing raising zcx_ajson_error.
+    methods set_escaped_parents for testing raising zcx_ajson_error.
+    methods set_deep_incrementally for testing raising zcx_ajson_error.
+    methods set_deep_branches for testing raising zcx_ajson_error.
     methods ignore_empty for testing raising zcx_ajson_error.
     methods set_obj for testing raising zcx_ajson_error.
     methods set_obj_w_date_time for testing raising zcx_ajson_error.
@@ -2714,6 +2743,7 @@ class ltcl_writer_test definition final
     methods set_ref_to_data_struct for testing raising zcx_ajson_error.
     methods prove_path_exists for testing raising zcx_ajson_error.
     methods delete_subtree for testing raising zcx_ajson_error.
+    methods delete_middle_subtree for testing raising zcx_ajson_error.
     methods delete for testing raising zcx_ajson_error.
     methods arrays for testing raising zcx_ajson_error.
     methods arrays_negative for testing raising zcx_ajson_error.
@@ -2781,6 +2811,17 @@ class ltcl_writer_test implementation.
     lo_nodes_exp->add( '/a/b/c/d |e     |object |     ||0' ).
     lo_cut->prove_path_exists( '/a/b/c/d/e/' ).
 
+  endmethod.
+
+  method delete_middle_subtree.
+    data li_json type ref to zif_ajson.
+    data li_expected type ref to zif_ajson.
+
+    li_json = zcl_ajson=>parse( '{"a":{"x":1},"m":{"b":{"deep":2},"c":[3,4]},"ma":{"x":5},"z":{"x":6}}' ).
+    li_expected = zcl_ajson=>parse( '{"a":{"x":1},"ma":{"x":5},"z":{"x":6}}' ).
+    li_json->delete( '/m' ).
+    cl_abap_unit_assert=>assert_equals(
+      act = li_json->mt_json_tree exp = li_expected->mt_json_tree ).
   endmethod.
 
   method delete_subtree.
@@ -2928,6 +2969,49 @@ class ltcl_writer_test implementation.
       act = lo_cut->mt_json_tree
       exp = lo_nodes->sorted( ) ).
 
+  endmethod.
+
+  method set_deep_branches.
+    data li_json type ref to zif_ajson.
+    data li_expected type ref to zif_ajson.
+
+    li_json = zcl_ajson=>parse( '{}' ).
+    li_json->set_integer( iv_path = '/a/b/c/d/e/f/value' iv_val = 1 ).
+    li_json->set_integer( iv_path = '/z/b/c/d/e/f/value' iv_val = 2 ).
+    li_json->set_integer( iv_path = '/a/b/c/x/y/z/value' iv_val = 3 ).
+    li_expected = zcl_ajson=>parse( '{"a":{"b":{"c":{"d":{"e":{"f":{"value":1}}},'
+      && '"x":{"y":{"z":{"value":3}}}}}},"z":{"b":{"c":{"d":{"e":{"f":{"value":2}}}}}}}' ).
+    cl_abap_unit_assert=>assert_equals(
+      act = li_json->mt_json_tree exp = li_expected->mt_json_tree ).
+  endmethod.
+
+  method set_deep_incrementally.
+    data li_json type ref to zif_ajson.
+    data li_expected type ref to zif_ajson.
+
+    li_json = zcl_ajson=>parse( '{}' ).
+    li_json->set_integer( iv_path = |/a\tb/first| iv_val = 1 ).
+    li_json->set_integer( iv_path = |/a\tb/c/d/value| iv_val = 2 ).
+    li_json->set_integer( iv_path = |/a\tb/c/d/e/value| iv_val = 3 ).
+    li_json->set_integer( iv_path = |/a\tb/c/d/other| iv_val = 4 ).
+    li_expected = zcl_ajson=>parse( '{"a/b":{"first":1,"c":{"d":{"value":2,"other":4,"e":{"value":3}}}}}' ).
+    cl_abap_unit_assert=>assert_equals(
+      act = li_json->mt_json_tree exp = li_expected->mt_json_tree ).
+  endmethod.
+
+  method set_escaped_parents.
+    data li_json type ref to zif_ajson.
+
+    li_json = zcl_ajson=>parse( '{}' ).
+    li_json->set_integer( iv_path = |/a\tb/plain/c\td/value| iv_val = 1 ).
+    li_json->set_integer( iv_path = |/a\tb/plain/c\td/other| iv_val = 2 ).
+    cl_abap_unit_assert=>assert_equals(
+      act = li_json->get_integer( |/a\tb/plain/c\td/value| ) exp = 1 ).
+    cl_abap_unit_assert=>assert_equals(
+      act = li_json->get_integer( |/a\tb/plain/c\td/other| ) exp = 2 ).
+    cl_abap_unit_assert=>assert_equals( act = lines( li_json->mt_json_tree ) exp = 6 ).
+    cl_abap_unit_assert=>assert_equals(
+      act = li_json->stringify( ) exp = '{"a/b":{"plain":{"c/d":{"other":2,"value":1}}}}' ).
   endmethod.
 
   method set_value.
@@ -5705,4 +5789,456 @@ class ltcl_data_ref_test implementation.
 
   endmethod.
 
+endclass.
+
+**********************************************************************
+* NODE ITERATORS AND LIVE VIEWS
+**********************************************************************
+
+class ltcl_views definition final for testing risk level harmless duration short.
+  private section.
+    methods node_records for testing raising zcx_ajson_error.
+    methods node_children for testing raising zcx_ajson_error.
+    methods node_scopes for testing raising zcx_ajson_error.
+    methods node_rebasing for testing raising zcx_ajson_error.
+    methods node_invalidation for testing raising zcx_ajson_error.
+    methods failed_write_invalidation for testing raising zcx_ajson_error.
+    methods view_readers for testing raising zcx_ajson_error.
+    methods view_writers for testing raising zcx_ajson_error.
+    methods view_copying for testing raising zcx_ajson_error.
+    methods view_bulk for testing raising zcx_ajson_error.
+    methods view_values for testing raising zcx_ajson_error.
+    methods view_options for testing raising zcx_ajson_error.
+    methods view_freezing for testing raising zcx_ajson_error.
+    methods view_root_restrictions for testing raising zcx_ajson_error.
+    methods view_missing for testing raising zcx_ajson_error.
+    methods view_literal_boundaries for testing raising zcx_ajson_error.
+    methods assert_invalidated
+      importing
+        ii_nodes type ref to zif_ajson_node_iterator.
+endclass.
+
+class ltcl_views implementation.
+  method node_records.
+    data li_json type ref to zif_ajson.
+    data li_nodes type ref to zif_ajson_node_iterator.
+    data ls_node type zif_ajson_types=>ty_node.
+    data lt_nodes type zif_ajson_types=>ty_nodes_ts.
+
+    li_json = zcl_ajson=>parse( '{"a":{"v":1},"b":[2,3],"c":null}' ).
+    li_nodes = li_json->iterate_nodes( ).
+    while li_nodes->has_next( ) = abap_true.
+      ls_node = li_nodes->next( ).
+      insert ls_node into table lt_nodes.
+      ls_node-value = 'changed locally'.
+    endwhile.
+    cl_abap_unit_assert=>assert_equals( act = lt_nodes exp = li_json->mt_json_tree ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/a/v' ) exp = 1 ).
+    cl_abap_unit_assert=>assert_initial( li_nodes->next( ) ).
+  endmethod.
+
+  method node_children.
+    data li_json type ref to zif_ajson.
+    data li_nodes type ref to zif_ajson_node_iterator.
+    data ls_node type zif_ajson_types=>ty_node.
+    data lv_count type i.
+
+    li_json = zcl_ajson=>parse( '{"a":[1,2,3,4,5,6,7,8,9,10,11,12],"z":{"b":2,"a":1}}' ).
+    li_nodes = li_json->iterate_nodes( iv_path = '/a' iv_children_only = abap_true ).
+    while li_nodes->has_next( ) = abap_true.
+      ls_node = li_nodes->next( ).
+      lv_count = lv_count + 1.
+      cl_abap_unit_assert=>assert_equals( act = ls_node-index exp = lv_count ).
+      cl_abap_unit_assert=>assert_equals( act = ls_node-path exp = '/a/' ).
+    endwhile.
+    cl_abap_unit_assert=>assert_equals( act = lv_count exp = 12 ).
+    li_nodes = li_json->iterate_nodes( iv_path = '/z' iv_children_only = abap_true ).
+    ls_node = li_nodes->next( ).
+    cl_abap_unit_assert=>assert_equals( act = ls_node-name exp = 'a' ).
+    ls_node = li_nodes->next( ).
+    cl_abap_unit_assert=>assert_equals( act = ls_node-name exp = 'b' ).
+    cl_abap_unit_assert=>assert_false( li_nodes->has_next( ) ).
+  endmethod.
+
+  method node_scopes.
+    data li_json type ref to zif_ajson.
+    data li_nodes type ref to zif_ajson_node_iterator.
+    data ls_node type zif_ajson_types=>ty_node.
+    data lv_count type i.
+
+    li_json = zcl_ajson=>parse( '{"a":{"v":1},"ab":{"outside":2},"empty":{},"n":3}' ).
+    li_nodes = li_json->iterate_nodes( iv_path = '/a' ).
+    while li_nodes->has_next( ) = abap_true.
+      ls_node = li_nodes->next( ).
+      lv_count = lv_count + 1.
+    endwhile.
+    cl_abap_unit_assert=>assert_equals( act = lv_count exp = 2 ).
+    cl_abap_unit_assert=>assert_equals( act = ls_node-name exp = 'v' ).
+    li_nodes = li_json->iterate_nodes( iv_path = '/missing' ).
+    cl_abap_unit_assert=>assert_false( li_nodes->has_next( ) ).
+    li_nodes = li_json->iterate_nodes( iv_path = '/empty' iv_children_only = abap_true ).
+    cl_abap_unit_assert=>assert_false( li_nodes->has_next( ) ).
+    li_nodes = li_json->iterate_nodes( iv_path = '/n' iv_children_only = abap_true ).
+    cl_abap_unit_assert=>assert_false( li_nodes->has_next( ) ).
+    li_nodes = li_json->iterate_nodes( iv_path = '/n' ).
+    ls_node = li_nodes->next( ).
+    cl_abap_unit_assert=>assert_equals( act = ls_node-value exp = '3' ).
+    cl_abap_unit_assert=>assert_false( li_nodes->has_next( ) ).
+    li_json = zcl_ajson=>new( ).
+    li_nodes = li_json->iterate_nodes( ).
+    cl_abap_unit_assert=>assert_false( li_nodes->has_next( ) ).
+  endmethod.
+
+  method node_rebasing.
+    data li_json type ref to zif_ajson.
+    data li_view type ref to zif_ajson.
+    data li_copy type ref to zif_ajson.
+    data li_nodes type ref to zif_ajson_node_iterator.
+    data lt_nodes type zif_ajson_types=>ty_nodes_ts.
+    data ls_node type zif_ajson_types=>ty_node.
+    data lt_names type string_table.
+
+    li_json = zcl_ajson=>parse( '{"a/b":{"a*":{"x":1},"abc":{"outside":2}},"outside":3}' ).
+    li_view = li_json->slice( iv_path = |/a\tb| iv_in_place = abap_true ).
+    li_view = li_view->slice( iv_path = '/a*' iv_in_place = abap_true ).
+    li_copy = li_json->slice( |/a\tb/a*| ).
+    li_nodes = li_view->iterate_nodes( ).
+    while li_nodes->has_next( ) = abap_true.
+      ls_node = li_nodes->next( ).
+      insert ls_node into table lt_nodes.
+    endwhile.
+    cl_abap_unit_assert=>assert_equals( act = lt_nodes exp = li_copy->mt_json_tree ).
+    cl_abap_unit_assert=>assert_equals( act = lines( lt_nodes ) exp = 2 ).
+    li_nodes = li_view->iterate_nodes( iv_children_only = abap_true ).
+    ls_node = li_nodes->next( ).
+    cl_abap_unit_assert=>assert_equals( act = ls_node-path exp = '/' ).
+    li_view->set_integer( iv_path = '/x' iv_val = 4 ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( |/a\tb/a*/x| ) exp = 4 ).
+    lt_names = li_json->members( '/' ).
+    cl_abap_unit_assert=>assert_equals( act = concat_lines_of( table = lt_names sep = ',' ) exp = 'a/b,outside' ).
+  endmethod.
+
+  method assert_invalidated.
+    data ls_node type zif_ajson_types=>ty_node.
+    data lx type ref to zcx_ajson_error.
+    try.
+      ls_node = ii_nodes->next( ).
+      cl_abap_unit_assert=>fail( |Iterator accepted changed JSON: { ls_node-name }| ).
+    catch zcx_ajson_error into lx.
+      cl_abap_unit_assert=>assert_equals( act = lx->get_text( ) exp = 'JSON changed during node iteration' ).
+    endtry.
+  endmethod.
+
+  method node_invalidation.
+    data li_json type ref to zif_ajson.
+    data li_view type ref to zif_ajson.
+    data li_nodes type ref to zif_ajson_node_iterator.
+    data ls_node type zif_ajson_types=>ty_node.
+
+    li_json = zcl_ajson=>parse( '{"item":{"n":1,"a":[]},"other":0}' ).
+    li_view = li_json->slice( iv_path = '/item' iv_in_place = abap_true ).
+    li_nodes = li_json->iterate_nodes( ).
+    ls_node = li_nodes->next( ).
+    cl_abap_unit_assert=>assert_equals( act = ls_node-type exp = zif_ajson_types=>node_type-object ).
+    li_view->set_integer( iv_path = '/n' iv_val = 2 ).
+    assert_invalidated( li_nodes ).
+    li_nodes = li_view->iterate_nodes( ).
+    li_json->set_integer( iv_path = '/other' iv_val = 3 ).
+    assert_invalidated( li_nodes ).
+    li_nodes = li_view->iterate_nodes( ).
+    li_view->push( iv_path = '/a' iv_val = 1 ).
+    assert_invalidated( li_nodes ).
+    li_nodes = li_view->iterate_nodes( ).
+    li_view->delete( '/n' ).
+    assert_invalidated( li_nodes ).
+    li_nodes = li_view->iterate_nodes( ).
+    li_view->touch_array( '/new' ).
+    assert_invalidated( li_nodes ).
+    li_nodes = li_view->iterate_nodes( ).
+    li_json->clear( ).
+    assert_invalidated( li_nodes ).
+  endmethod.
+
+  method failed_write_invalidation.
+    data li_json type ref to zif_ajson.
+    data li_nodes type ref to zif_ajson_node_iterator.
+    data lo_unsupported type ref to zcl_ajson_utilities.
+    data lx type ref to zcx_ajson_error.
+
+    li_json = zcl_ajson=>parse( '{"a":1}' ).
+    li_nodes = li_json->iterate_nodes( ).
+    create object lo_unsupported.
+    try.
+      " set deletes the old node before conversion fails.
+      li_json->set( iv_path = '/a' iv_val = lo_unsupported ).
+      cl_abap_unit_assert=>fail( ).
+    catch zcx_ajson_error into lx.
+      cl_abap_unit_assert=>assert_not_initial( lx ).
+    endtry.
+    assert_invalidated( li_nodes ).
+    cl_abap_unit_assert=>assert_false( li_json->exists( '/a' ) ).
+  endmethod.
+
+  method view_readers.
+    data li_json type ref to zif_ajson.
+    data li_view type ref to zif_ajson.
+    data lt_names type string_table.
+    data lt_values type string_table.
+
+    li_json = zcl_ajson=>parse( '{"item":{"n":2.5,"b":true,"d":"2020-03-15","a":["x","y"]}}' ).
+    li_view = li_json->slice( iv_path = '/item' iv_in_place = abap_true ).
+    cl_abap_unit_assert=>assert_initial( li_view->mt_json_tree ).
+    cl_abap_unit_assert=>assert_false( li_view->is_empty( ) ).
+    cl_abap_unit_assert=>assert_equals( act = li_view->get( '/n' ) exp = '2.5' ).
+    cl_abap_unit_assert=>assert_equals( act = li_view->get_number( '/n' ) exp = '2.5' ).
+    cl_abap_unit_assert=>assert_true( li_view->get_boolean( '/b' ) ).
+    cl_abap_unit_assert=>assert_equals( act = li_view->get_date( '/d' ) exp = '20200315' ).
+    cl_abap_unit_assert=>assert_equals( act = li_view->get_node_type( '/' ) exp = 'object' ).
+    lt_names = li_view->members( '/' ).
+    cl_abap_unit_assert=>assert_equals( act = concat_lines_of( table = lt_names sep = ',' ) exp = 'a,b,d,n' ).
+    lt_values = li_view->array_to_string_table( '/a' ).
+    cl_abap_unit_assert=>assert_equals( act = concat_lines_of( table = lt_values sep = ',' ) exp = 'x,y' ).
+    li_json->set_string( iv_path = '/item/d' iv_val = 'changed outside' ).
+    cl_abap_unit_assert=>assert_equals( act = li_view->get_string( '/d' ) exp = 'changed outside' ).
+  endmethod.
+
+  method view_writers.
+    data li_json type ref to zif_ajson.
+    data li_view type ref to zif_ajson.
+    data li_return type ref to zif_ajson.
+    data li_array type ref to zif_ajson.
+
+    li_json = zcl_ajson=>parse( '{"item":{"old":{"x":1}},"sibling":7}' ).
+    li_view = li_json->slice( iv_path = '/item' iv_in_place = abap_true ).
+    li_return = li_view->set_integer( iv_path = '/n' iv_val = 2 ).
+    cl_abap_unit_assert=>assert_equals( act = li_return exp = li_view ).
+    li_return->set_string( iv_path = '/s' iv_val = 'local' )->set_boolean( iv_path = '/b' iv_val = abap_true ).
+    li_view->setx( '/old: {"new":3}' ).
+    li_view->delete( '/s' )->touch_array( '/a' )->push( iv_path = '/a' iv_val = 1 ).
+    li_array = li_view->slice( iv_path = '/a' iv_in_place = abap_true ).
+    li_return = li_array->push( iv_path = '/' iv_val = 2 ).
+    cl_abap_unit_assert=>assert_equals( act = li_return exp = li_array ).
+    li_array->touch_array( '/' ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/item/n' ) exp = 2 ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/item/a/2' ) exp = 2 ).
+    cl_abap_unit_assert=>assert_true( li_json->get_boolean( '/item/b' ) ).
+    cl_abap_unit_assert=>assert_false( li_json->exists( '/item/old/x' ) ).
+    cl_abap_unit_assert=>assert_false( li_json->exists( '/item/s' ) ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/sibling' ) exp = 7 ).
+    li_view->touch_array( iv_path = '/a' iv_clear = abap_true ).
+    cl_abap_unit_assert=>assert_equals( act = li_array->stringify( ) exp = '[]' ).
+  endmethod.
+
+  method view_copying.
+    data li_json type ref to zif_ajson.
+    data li_view type ref to zif_ajson.
+    data li_copy type ref to zif_ajson.
+    data li_clone type ref to zif_ajson.
+    data li_nested type ref to zif_ajson.
+
+    li_json = zcl_ajson=>parse( '{"a":{"b":{"n":1}}}' ).
+    li_view = li_json->slice( iv_path = '/a' iv_in_place = abap_true ).
+    li_nested = li_view->slice( iv_path = 'b/' iv_in_place = abap_true ).
+    li_copy = li_view->slice( '/b' ).
+    li_clone = li_nested->clone( ).
+    li_nested->set_integer( iv_path = 'n' iv_val = 2 ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/a/b/n' ) exp = 2 ).
+    cl_abap_unit_assert=>assert_equals( act = li_copy->get_integer( '/n' ) exp = 1 ).
+    cl_abap_unit_assert=>assert_equals( act = li_clone->get_integer( '/n' ) exp = 1 ).
+    li_copy->set_integer( iv_path = '/n' iv_val = 3 ).
+    cl_abap_unit_assert=>assert_equals( act = li_nested->get_integer( '/n' ) exp = 2 ).
+    cl_abap_unit_assert=>assert_not_initial( li_clone->mt_json_tree ).
+  endmethod.
+
+  method view_bulk.
+    data li_json type ref to zif_ajson.
+    data li_view type ref to zif_ajson.
+    data li_result type ref to zif_ajson.
+    data lo_transform type ref to ltcl_cloning_test.
+    data begin of ls_abap.
+    data ab type i.
+    data xy type i.
+    data end of ls_abap.
+
+    li_json = zcl_ajson=>parse( '{"item":{"ab":1,"xy":2},"outside":9}' ).
+    li_view = li_json->slice( iv_path = '/item' iv_in_place = abap_true ).
+    cl_abap_unit_assert=>assert_equals( act = li_view->stringify( ) exp = '{"ab":1,"xy":2}' ).
+    li_view->to_abap( importing ev_container = ls_abap ).
+    cl_abap_unit_assert=>assert_equals( act = ls_abap-ab exp = 1 ).
+    cl_abap_unit_assert=>assert_equals( act = ls_abap-xy exp = 2 ).
+    create object lo_transform.
+    li_result = li_view->filter( lo_transform ).
+    cl_abap_unit_assert=>assert_equals( act = li_result->stringify( ) exp = '{"ab":1}' ).
+    li_result = li_view->map( lo_transform ).
+    cl_abap_unit_assert=>assert_equals( act = li_result->stringify( ) exp = '{"AB":1,"xy":2}' ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/outside' ) exp = 9 ).
+  endmethod.
+
+  method view_values.
+    data li_json type ref to zif_ajson.
+    data li_view type ref to zif_ajson.
+    data begin of ls_wrapper.
+    data item type ref to zif_ajson.
+    data end of ls_wrapper.
+    data lt_views type standard table of ref to zif_ajson with default key.
+
+    li_json = zcl_ajson=>parse( '{"src":{"a":1,"nested":{"b":2}},"arr":[]}' ).
+    li_view = li_json->slice( iv_path = '/src' iv_in_place = abap_true ).
+    li_json->set( iv_path = '/dst' iv_val = li_view ).
+    li_json->push( iv_path = '/arr' iv_val = li_view ).
+    ls_wrapper-item = li_view.
+    li_json->set( iv_path = '/wrapper' iv_val = ls_wrapper ).
+    append li_view to lt_views.
+    li_json->set( iv_path = '/table' iv_val = lt_views ).
+    li_view->set_integer( iv_path = '/a' iv_val = 9 ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/dst/nested/b' ) exp = 2 ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/arr/1/a' ) exp = 1 ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/wrapper/item/a' ) exp = 1 ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( '/table/1/a' ) exp = 1 ).
+  endmethod.
+
+  method view_options.
+    data li_json type ref to zif_ajson.
+    data li_view type ref to zif_ajson.
+    data li_child type ref to zif_ajson.
+    data lv_date type d value '20200315'.
+    data begin of ls_date.
+    data date type d.
+    data end of ls_date.
+    data begin of ls_read.
+    data raw type string.
+    data end of ls_read.
+
+    li_json = zcl_ajson=>parse( '{"item":{"a":[]}}' ).
+    li_view = li_json->slice( iv_path = '/item' iv_in_place = abap_true ).
+    li_view->format_datetime( abap_false )->keep_item_order( )->to_abap_corresponding_only( ).
+    li_view->set( iv_path = '/raw' iv_val = lv_date ).
+    li_json->set( iv_path = '/formatted' iv_val = lv_date ).
+    li_view->push( iv_path = '/a' iv_val = lv_date ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_string( '/item/raw' ) exp = '20200315' ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_string( '/formatted' ) exp = '2020-03-15' ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_string( '/item/a/1' ) exp = '20200315' ).
+    cl_abap_unit_assert=>assert_true( li_json->opts( )-format_datetime ).
+    cl_abap_unit_assert=>assert_false( li_json->opts( )-keep_item_order ).
+    cl_abap_unit_assert=>assert_false( li_json->opts( )-to_abap_corresponding_only ).
+    li_child = li_view->slice( iv_path = '/a' iv_in_place = abap_true ).
+    cl_abap_unit_assert=>assert_false( li_child->opts( )-format_datetime ).
+    ls_date-date = lv_date.
+    li_view->set( iv_path = '/record' iv_val = ls_date ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_string( '/item/record/date' ) exp = '20200315' ).
+    li_view->touch_array( '/new_array' ).
+    li_view->set_integer( iv_path = '/z' iv_val = 3 ).
+    li_view->set_integer( iv_path = '/b' iv_val = 4 ).
+    cl_abap_unit_assert=>assert_true( li_view->opts( )-keep_item_order ).
+    cl_abap_unit_assert=>assert_equals(
+      act = li_view->stringify( )
+      exp = '{"a":["20200315"],"raw":"20200315","record":{"date":"20200315"},"new_array":[],"z":3,"b":4}' ).
+    li_view->to_abap( importing ev_container = ls_read ).
+    cl_abap_unit_assert=>assert_equals( act = ls_read-raw exp = '20200315' ).
+  endmethod.
+
+  method view_freezing.
+    data li_json type ref to zif_ajson.
+    data li_view type ref to zif_ajson.
+    data li_child type ref to zif_ajson.
+    data li_other type ref to zif_ajson.
+    data lx type ref to zcx_ajson_error.
+
+    li_json = zcl_ajson=>parse( '{"a":{"b":{"n":1}}}' ).
+    li_view = li_json->slice( iv_path = '/a' iv_in_place = abap_true ).
+    li_child = li_view->slice( iv_path = '/b' iv_in_place = abap_true ).
+    li_other = li_json->slice( iv_path = '/a/b' iv_in_place = abap_true ).
+    li_view->freeze( ).
+    cl_abap_unit_assert=>assert_false( li_json->opts( )-read_only ).
+    cl_abap_unit_assert=>assert_true( li_child->opts( )-read_only ).
+    try.
+      li_child->set_integer( iv_path = '/n' iv_val = 2 ).
+      cl_abap_unit_assert=>fail( ).
+    catch zcx_ajson_error into lx.
+      cl_abap_unit_assert=>assert_not_initial( lx ).
+    endtry.
+    li_other->set_integer( iv_path = '/n' iv_val = 3 ).
+    cl_abap_unit_assert=>assert_equals( act = li_child->get_integer( '/n' ) exp = 3 ).
+    li_json->freeze( ).
+    try.
+      li_other->set_integer( iv_path = '/n' iv_val = 4 ).
+      cl_abap_unit_assert=>fail( ).
+    catch zcx_ajson_error into lx.
+      cl_abap_unit_assert=>assert_not_initial( lx ).
+    endtry.
+    li_other = li_child->clone( ).
+    cl_abap_unit_assert=>assert_false( li_other->opts( )-read_only ).
+    li_other->set_integer( iv_path = '/n' iv_val = 5 ).
+  endmethod.
+
+  method view_root_restrictions.
+    data li_json type ref to zif_ajson.
+    data li_view type ref to zif_ajson.
+    data lx type ref to zcx_ajson_error.
+
+    li_json = zcl_ajson=>parse( '{"item":{"a":1}}' ).
+    li_view = li_json->slice( iv_path = '/item' iv_in_place = abap_true ).
+    try.
+      li_view->set( iv_path = '/' iv_val = 1 ).
+      cl_abap_unit_assert=>fail( ).
+    catch zcx_ajson_error into lx.
+      cl_abap_unit_assert=>assert_not_initial( lx ).
+    endtry.
+    try.
+      li_view->delete( '' ).
+      cl_abap_unit_assert=>fail( ).
+    catch zcx_ajson_error into lx.
+      cl_abap_unit_assert=>assert_not_initial( lx ).
+    endtry.
+    try.
+      li_view->clear( ).
+      cl_abap_unit_assert=>fail( ).
+    catch zcx_ajson_error into lx.
+      cl_abap_unit_assert=>assert_not_initial( lx ).
+    endtry.
+    try.
+      li_view->touch_array( '/' ).
+      cl_abap_unit_assert=>fail( ).
+    catch zcx_ajson_error into lx.
+      cl_abap_unit_assert=>assert_not_initial( lx ).
+    endtry.
+    cl_abap_unit_assert=>assert_equals( act = li_json->stringify( ) exp = '{"item":{"a":1}}' ).
+  endmethod.
+
+  method view_missing.
+    data li_json type ref to zif_ajson.
+    data li_view type ref to zif_ajson.
+    data li_missing type ref to zif_ajson.
+    data lx type ref to zcx_ajson_error.
+
+    li_json = zcl_ajson=>parse( '{"item":{}}' ).
+    li_missing = li_json->slice( iv_path = '/missing' iv_in_place = abap_true ).
+    cl_abap_unit_assert=>assert_initial( li_missing ).
+    li_view = li_json->slice( iv_path = '/item' iv_in_place = abap_true ).
+    cl_abap_unit_assert=>assert_false( li_view->is_empty( ) ).
+    li_json->delete( '/item' ).
+    cl_abap_unit_assert=>assert_true( li_view->is_empty( ) ).
+    try.
+      li_view->set_integer( iv_path = '/n' iv_val = 1 ).
+      cl_abap_unit_assert=>fail( ).
+    catch zcx_ajson_error into lx.
+      cl_abap_unit_assert=>assert_not_initial( lx ).
+    endtry.
+    cl_abap_unit_assert=>assert_false( li_json->exists( '/item' ) ).
+  endmethod.
+
+  method view_literal_boundaries.
+    data li_json type ref to zif_ajson.
+    data li_view type ref to zif_ajson.
+
+    li_json = zcl_ajson=>parse(
+      '{"a/b":{"a*":{"child":{"x":1}},"abc":{"child":{"x":2}},"A*":{"child":{"x":3}}}}' ).
+    li_view = li_json->slice( iv_path = |/a\tb/a*| iv_in_place = abap_true ).
+    li_view->delete( '/child' ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( |/a\tb/abc/child/x| ) exp = 2 ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->get_integer( |/a\tb/A*/child/x| ) exp = 3 ).
+    cl_abap_unit_assert=>assert_equals( act = li_view->stringify( ) exp = '{}' ).
+    li_json->delete( |/a\tb| ).
+    cl_abap_unit_assert=>assert_equals( act = li_json->stringify( ) exp = '{}' ).
+  endmethod.
 endclass.

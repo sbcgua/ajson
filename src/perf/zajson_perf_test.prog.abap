@@ -128,6 +128,18 @@ class lcl_app definition final inheriting from lcl_runner_base.
     methods delete_tree raising cx_static_check.
 
     methods slice raising cx_static_check.
+    methods iterate_read_copy raising cx_static_check.
+    methods iterate_read_in_place raising cx_static_check.
+    methods iterate_write_copy raising cx_static_check.
+    methods iterate_write_in_place raising cx_static_check.
+    methods iterate_write_large_in_place raising cx_static_check.
+    methods prepare_iteration raising cx_static_check.
+    methods iterate_items
+      importing
+        iv_in_place type abap_bool
+        iv_write type abap_bool
+      raising
+        cx_static_check.
 
     class-methods main.
     methods prepare.
@@ -171,6 +183,10 @@ class lcl_app definition final inheriting from lcl_runner_base.
     data mo_long_array type ref to zif_ajson.
     data mo_complex type ref to zif_ajson.
     data mo_for_slice type ref to zif_ajson.
+    data mo_for_iteration type ref to zif_ajson.
+    constants mc_long_array_rows type i value 5000.
+    constants mc_long_array_fields type i value 20.
+    data mv_large_write_round type i.
 
     data mv_deep_path type string.
 
@@ -207,6 +223,106 @@ class lcl_app definition final inheriting from lcl_runner_base.
 endclass.
 
 class lcl_app implementation.
+
+  method prepare_iteration.
+
+    data lt_items type string_table.
+    data lv_payload type string.
+    data lv_item type string.
+
+    " Wide nested items make the cost of copying each subtree visible.
+    " Preparation is outside the timed methods.
+    lv_payload = prepare_json_object( iv_fields = 32 ).
+    do 500 times.
+      lv_item = |\{"id":{ sy-index },"num":0,"details":{ lv_payload }\}|.
+      append lv_item to lt_items.
+    enddo.
+    mo_for_iteration = zcl_ajson=>parse(
+      `{"items":[` && concat_lines_of( table = lt_items sep = `,` ) && `],"unrelated":` &&
+      prepare_json_object( iv_fields = 1000 ) && `}` ).
+
+  endmethod.
+
+  method iterate_items.
+
+    data li_iterator type ref to zif_ajson_iterator.
+    data li_item type ref to zif_ajson.
+    data lv_count type i.
+    data lv_id type i.
+    data lv_sum type i.
+
+    li_iterator = zcl_ajson_utilities=>iterate_array(
+      ii_json = mo_for_iteration
+      iv_path = `/items`
+      iv_in_place = iv_in_place ).
+    while li_iterator->has_next( ) = abap_true.
+      li_item = li_iterator->next( ).
+      lv_id = li_item->get_integer( `/id` ).
+      lv_sum = lv_sum + lv_id.
+      lv_count = lv_count + 1.
+      if iv_write = abap_true.
+        li_item->set_integer( iv_path = `/num` iv_val = lv_id ).
+        if iv_in_place = abap_false.
+          " Equivalent base-object update with the existing copy-based API.
+          mo_for_iteration->set( iv_path = |/items/{ lv_count }| iv_val = li_item ).
+        endif.
+      endif.
+    endwhile.
+
+    assert lv_count = 500.
+    assert lv_sum = 125250.
+    if iv_write = abap_true.
+      assert mo_for_iteration->get_integer( `/items/500/num` ) = 500.
+    endif.
+
+  endmethod.
+
+  method iterate_read_copy.
+    iterate_items( iv_in_place = abap_false iv_write = abap_false ).
+  endmethod.
+
+  method iterate_read_in_place.
+    iterate_items( iv_in_place = abap_true iv_write = abap_false ).
+  endmethod.
+
+  method iterate_write_copy.
+    iterate_items( iv_in_place = abap_false iv_write = abap_true ).
+  endmethod.
+
+  method iterate_write_in_place.
+    iterate_items( iv_in_place = abap_true iv_write = abap_true ).
+  endmethod.
+
+  method iterate_write_large_in_place.
+    data li_iterator type ref to zif_ajson_iterator.
+    data li_item type ref to zif_ajson.
+    data lv_count type i.
+
+    " Reuse the prepared 5,000-object array with 20 string fields per object.
+    " Include the round so each overwrite changes the previous value.
+    mv_large_write_round = mv_large_write_round + 1.
+    li_iterator = zcl_ajson_utilities=>iterate_array(
+      ii_json = mo_long_array
+      iv_path = '/'
+      iv_in_place = abap_true ).
+    while li_iterator->has_next( ) = abap_true.
+      li_item = li_iterator->next( ).
+      lv_count = lv_count + 1.
+      li_item->set_string( iv_path = '/C1' iv_val = |C1:{ mv_large_write_round }:{ lv_count }| ).
+      li_item->set_string( iv_path = '/C2' iv_val = |C2:{ mv_large_write_round }:{ lv_count }| ).
+    endwhile.
+
+    assert lv_count = mc_long_array_rows.
+    assert mo_long_array->get_string( '/1/C1' ) = |C1:{ mv_large_write_round }:1|.
+    assert mo_long_array->get_string( '/1/C2' ) = |C2:{ mv_large_write_round }:1|.
+    assert mo_long_array->get_string( |/{ mc_long_array_rows }/C1| )
+      = |C1:{ mv_large_write_round }:{ mc_long_array_rows }|.
+    assert mo_long_array->get_string( |/{ mc_long_array_rows }/C2| )
+      = |C2:{ mv_large_write_round }:{ mc_long_array_rows }|.
+    assert mo_long_array->get_string( '/1/C3' ) = '3'.
+    assert mo_long_array->get_string( |/{ mc_long_array_rows }/C3| )
+      = |{ ( mc_long_array_rows - 1 ) * mc_long_array_fields + 3 }|.
+  endmethod.
 
   method prepare_slice.
 
@@ -330,13 +446,10 @@ class lcl_app implementation.
 
   method prepare_long_array.
 
-    constants lc_fields  type i value 20.
-    constants lc_tabrows type i value 5000.
-
-    prepare_long_array_container( iv_fields = lc_fields ).
+    prepare_long_array_container( iv_fields = mc_long_array_fields ).
     prepare_long_array_str(
-      iv_fields = lc_fields
-      iv_lines  = lc_tabrows ).
+      iv_fields = mc_long_array_fields
+      iv_lines  = mc_long_array_rows ).
 
   endmethod.
 
@@ -606,6 +719,13 @@ class lcl_app implementation.
       lo_app->prepare_slice( ).
 
       lo_app->run( 'slice' ).
+
+      lo_app->prepare_iteration( ).
+      lo_app->run( iv_method = 'iterate_read_copy' iv_times = 5 ).
+      lo_app->run( iv_method = 'iterate_write_copy' iv_times = 5 ).
+      lo_app->run( iv_method = 'iterate_read_in_place' iv_times = 5 ).
+      lo_app->run( iv_method = 'iterate_write_in_place' iv_times = 5 ).
+      lo_app->run( iv_method = 'iterate_write_large_in_place' iv_times = 5 ).
 
     catch cx_root into lx.
       lv_tmp = lx->get_text( ).
