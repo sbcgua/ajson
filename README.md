@@ -35,7 +35,8 @@ Since v1.2.0, there are some **BREAKING** changes:
 - freezing (read only) instance content
 - filtering. Create a JSON skipping empty values, predefined paths, or your custom filter.
 - mapping - rule-based changing node names (e.g. snake case to camel case, upper/lower case)
-- iterating through the array items or object members
+- iterating through array items or object members, with optional writable live views (`iv_in_place = abap_true`)
+- iterating JSON node records by value (`iterate_nodes`), including view-relative paths
 - utility to calculate difference between 2 JSONs
 
 Installed using [abapGit](https://github.com/abapGit/abapGit), see also [Installation](https://sbcgua.github.io/ajson/docs/installation) section of the documentation.

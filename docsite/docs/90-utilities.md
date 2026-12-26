@@ -28,9 +28,9 @@ Notes:
     lo_util       type ref to zcl_ajson_utilities,
     lv_original   type string,
     lv_comparison type string,
-    lo_insert     type ref to zcl_ajson,
-    lo_delete     type ref to zcl_ajson,
-    lo_change     type ref to zcl_ajson.
+    lo_insert     type ref to zif_ajson,
+    lo_delete     type ref to zif_ajson,
+    lo_change     type ref to zif_ajson.
 
   lv_original = '{"a":1,"b":"B","e":[],"f":[5]}'.
   
@@ -139,5 +139,6 @@ independent copies returned by `next()`.
 
 Views expose an empty `mt_json_tree`; access them through methods or
 `iterate_nodes`. `diff`, `merge`, and `is_equal` still read raw trees and require
-cloning view inputs first. See [Reading](40-reading.md) for view options,
-freezing, and node-record traversal.
+cloning view inputs first. Direct view support is tracked in
+[issue #236](https://github.com/sbcgua/ajson/issues/236) for a separate PR. See
+[Reading](40-reading.md) for view options, freezing, and node-record traversal.

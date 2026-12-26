@@ -1,5 +1,12 @@
 # Writable iterator: concept and implementation plan
 
+Archived after implementation of live views, writable item iteration, and node
+iteration. The public API and current limitations are documented in
+[Reading JSON values](../docsite/docs/40-reading.md) and
+[Utilities](../docsite/docs/90-utilities.md). View support in `diff`, `merge`, and
+`is_equal` is deferred to [issue #236](https://github.com/sbcgua/ajson/issues/236)
+for a separate PR. Performance measurements still require a real ABAP system.
+
 ## Agreed behavior
 
 - Keep iterator items as `REF TO zif_ajson`.
@@ -117,20 +124,7 @@ initial writable-iteration contract.
 
 ## Potential next step: utilities that accept views
 
-Refactor `diff`, `merge`, and `is_equal` to accept live views directly, removing
-the current requirement to clone view inputs first. The node iterator provides
-view-relative traversal without relying on the view's empty `mt_json_tree`.
-
-- Replace direct tree loops in the diff helpers with child-node iteration, and
-  replace direct table lookups with interface reads or node iteration.
-- Update `delete_empty_nodes` to collect candidate paths before deleting them,
-  so its writes do not invalidate an active node iterator.
-- Preserve `merge`'s behavior of modifying its first input, including when that
-  input is a view. Do not implicitly clone away changes to the original owner.
-- `is_equal` should gain view support through its existing use of `diff`.
-- Decide how empty-root cleanup behaves for views. Proposed behavior: retain an
-  empty root container, since views prohibit deleting their own root. This is a
-  proposal for the follow-up, not an agreed change to the current contract.
-- Test utilities on views and nested views, confirm merge updates the owner
-  without changing siblings, cover empty-root handling, and retain regression
-  coverage for ordinary JSON instances.
+Extracted into [issue #236: Support live views in diff, merge, and is_equal
+utilities](https://github.com/sbcgua/ajson/issues/236), including implementation
+scope, acceptance criteria, and the open decision about retaining empty view
+roots. This follow-up is outside the scope of the completed iterator work.

@@ -63,7 +63,9 @@ data payload type ref to zif_ajson.
 payload = r->slice( '/payload' ). 
 ```
 
-Performance tip: note, that slice creates a copy of the JSON tree, and so increases memory consumtion which may be an issue in some cases.
+By default, `slice` copies the selected subtree into an independent JSON instance,
+which increases memory consumption for large subtrees. A missing path returns an
+unbound reference in either mode.
 
 Pass `iv_in_place = abap_true` to create a live view without copying the subtree:
 
@@ -92,7 +94,8 @@ The public `mt_json_tree` table is empty on views. Use interface methods or
 `iterate_nodes` to access their contents, or `clone()` to obtain a normal instance
 with a populated table. The utilities `diff`, `merge`, and `is_equal` still require
 normal instances: clone views before supplying them. Merging those clones changes
-the clone, not the original view's owner.
+the clone, not the original view's owner. Direct view support for these utilities
+is tracked in [issue #236](https://github.com/sbcgua/ajson/issues/236).
 
 ## Iterating node records
 

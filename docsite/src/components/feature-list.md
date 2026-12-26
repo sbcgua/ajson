@@ -18,6 +18,7 @@
 - Freezing (read only) instance content.
 - Filtering - create a JSON skipping empty values, predefined paths, or your custom filter.
 - Mapping - rule-based changing node names (e.g. snake case to camel case, upper/lower case)
-- Iterating (conveniently) through the array items or object members
+- Iterating through array items or object members, with optional writable live views (`iv_in_place = abap_true`)
+- Iterating JSON node records by value (`iterate_nodes`), including view-relative paths
 - Utility to calculate difference between 2 JSONs
 - See **[documentation](./docs/intro)** for more details ...
